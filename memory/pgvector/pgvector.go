@@ -42,7 +42,7 @@ var _ memory.Index = (*Index)(nil)
 // New 检查 vector 扩展已安装且表结构版本为 SchemaVersion。
 func New(ctx context.Context, cfg Config) (*Index, error) {
 	if cfg.Pool == nil {
-		return nil, agentErrors.New(agentErrors.KindInvalidInput, "pgvector 需要 Pool")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "pgvector 需要 Pool")
 	}
 	var installed bool
 	if err := cfg.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')`).Scan(&installed); err != nil {

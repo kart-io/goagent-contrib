@@ -163,7 +163,7 @@ func TestNewRejects(t *testing.T) {
 			client := tc.client(t)
 			t.Cleanup(func() { _ = client.Close() })
 			_, err := New(opCtx(t), Config{Client: client})
-			require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "期望 KindInvalidInput，得到 %v", err)
+			require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidConfig), "期望 KindInvalidConfig，得到 %v", err)
 		})
 	}
 }
@@ -242,7 +242,7 @@ func TestNewRejectsInvalidConfig(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := New(context.Background(), tc.cfg)
-			require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "期望 KindInvalidInput，得到 %v", err)
+			require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidConfig), "期望 KindInvalidConfig，得到 %v", err)
 		})
 	}
 }

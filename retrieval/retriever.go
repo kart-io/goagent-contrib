@@ -48,7 +48,7 @@ type BaseRetriever struct {
 	// MinScore 最小分数阈值（过滤低分文档）
 	MinScore float64
 
-	// Name 检索器名称（用于日志和追踪）
+	// Name 检索器名称（用于日志和追踪），为空时观察路径用 retriever
 	Name     string
 	retrieve func(context.Context, string) ([]*interfaces.Document, error)
 }
@@ -83,10 +83,14 @@ func (r *BaseRetriever) Invoke(ctx context.Context, query string) (_ []*interfac
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeRetriever, Path: r.Name})
+	path := r.Name
+	if path == "" {
+		path = EventTypeRetriever
+	}
+	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeRetriever, Path: path})
 	defer func() {
 		if v := recover(); v != nil {
-			end(agentErrors.NewPanicError("检索器 "+r.Name, v), false)
+			end(agentErrors.NewPanicError("检索器 "+path, v), false)
 			panic(v)
 		}
 		end(err, false)

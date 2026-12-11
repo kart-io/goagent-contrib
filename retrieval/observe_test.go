@@ -82,3 +82,16 @@ func TestRetrieverPanicObservedAsError(t *testing.T) {
 	assert.Equal(t, "retriever_error", last.Type)
 	assert.Equal(t, observe.ErrorKindPanic, last.ErrorKind)
 }
+
+// 未命名的检索器以 retriever 作观察路径，不发出空路径事件。
+func TestRetrieverEmptyNameObservePath(t *testing.T) {
+	log := &eventLog{}
+	r := NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { return nil, nil })
+	r.Name = ""
+	_, err := r.Invoke(observe.WithObserver(context.Background(), log), "q")
+	require.NoError(t, err)
+	require.Len(t, log.events, 2)
+	for _, e := range log.events {
+		assert.Equal(t, "retriever", e.Path)
+	}
+}

@@ -95,25 +95,16 @@ func (t *WebScraperTool) ArgsSchema() string {
 func (t *WebScraperTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("web_scraper_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// Validate URL
 	parsedURL, err := url.Parse(params.URL)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid URL").
-			WithComponent("web_scraper_tool").
-			WithOperation("execute").
-			WithContext("url", agentErrors.RedactURL(params.URL))
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid URL: %v", agentErrors.RedactURLError(err))
 	}
 	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "only HTTP(S) URLs are supported").
-			WithComponent("web_scraper_tool").
-			WithOperation("execute").
-			WithContext("url", agentErrors.RedactURL(params.URL)).
-			WithContext("scheme", parsedURL.Scheme)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "only HTTP(S) URLs are supported")
 	}
 
 	// Fetch the page
@@ -210,10 +201,6 @@ func (t *WebScraperTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, an
 	return nil
 }
 
-func (t *WebScraperTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 func (t *WebScraperTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
 	return t
 }
@@ -247,9 +234,7 @@ func (t *WebScraperTool) parseInput(input interface{}) (*webScraperParams, error
 		if url, ok := v["url"].(string); ok {
 			params.URL = url
 		} else {
-			return nil, agentErrors.New(agentErrors.CodeInvalidInput, "url is required").
-				WithComponent("web_scraper_tool").
-				WithOperation("parseInput")
+			return nil, agentErrors.New(agentErrors.KindInvalidInput, "url is required")
 		}
 
 		// Parse selectors
@@ -287,10 +272,7 @@ func (t *WebScraperTool) parseInput(input interface{}) (*webScraperParams, error
 		// Simple URL input
 		params.URL = v
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported input type").
-			WithComponent("web_scraper_tool").
-			WithOperation("parseInput").
-			WithContext("input_type", v)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "unsupported input type")
 	}
 
 	return params, nil
@@ -307,12 +289,7 @@ func (t *WebScraperTool) fetchPage(ctx context.Context, urlStr string) (*goquery
 	}
 
 	if !resp.IsSuccess() {
-		return nil, agentErrors.New(agentErrors.CodeToolExecution, "HTTP request failed").
-			WithComponent("web_scraper_tool").
-			WithOperation("fetchPage").
-			WithContext(shared.FieldURL, agentErrors.RedactURL(urlStr)).
-			WithContext(shared.FieldStatusCode, resp.StatusCode()).
-			WithContext(shared.FieldStatus, resp.Status())
+		return nil, agentErrors.Newf(agentErrors.KindInternal, "HTTP request failed: GET %s returned %s", agentErrors.RedactURL(urlStr), resp.Status())
 	}
 
 	return goquery.NewDocumentFromReader(strings.NewReader(resp.String()))

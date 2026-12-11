@@ -29,7 +29,7 @@ type governedPlugin struct {
 
 func (p governedPlugin) Contribute(ctx context.Context, env *plugin.Env) (plugin.Contribution, error) {
 	c, err := p.toolPlugin.Contribute(ctx, env)
-	c.PreSteps = []plugin.PreStep{{Identity: "count-hook", Hook: func(context.Context, *builder.Step) (builder.PreStepResult, error) {
+	c.PreSteps = []builder.HookRule[builder.PreStepHook]{{Spec: tools.HookSpec{Name: "count-hook"}, Hook: func(context.Context, *builder.Step) (builder.PreStepResult, error) {
 		p.hooks.Add(1)
 		return builder.PreStepResult{}, nil
 	}}}
@@ -62,14 +62,18 @@ func TestAllEntrypointsKeepToolsBudgetJournalAndNativeHooks(t *testing.T) {
 		if err != nil {
 			return Binding{}, nil, err
 		}
-		b, err := execution.ConfigureBuilder(builder.NewSimpleBuilder(client).WithSessionLog(logs).WithMaxIterations(4).WithTimeout(10*time.Minute), scope, "agent")
+		spec, err := execution.ConfigureSpec(builder.Spec{
+			Client:  client,
+			Loop:    builder.LoopConfig{MaxIterations: 4, Timeout: 10 * time.Minute},
+			Context: builder.ContextConfig{SessionLog: logs},
+		}, scope, "agent")
 		if err != nil {
 			return Binding{}, nil, err
 		}
-		if err = plugin.Install(ctx, b, host, plugin.Dispatch(tools.DispatchConfig{})); err != nil {
+		if spec, err = plugin.Compose(ctx, host, spec, plugin.Dispatch(tools.DispatchConfig{})); err != nil {
 			return Binding{}, nil, err
 		}
-		agent, err := b.BuildContext(ctx)
+		agent, err := builder.Build(ctx, spec)
 		if err != nil {
 			return Binding{}, nil, err
 		}

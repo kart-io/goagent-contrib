@@ -22,9 +22,9 @@ h, err := httpagent.New(httpagent.Config{
         if !llm.HasToolStreaming(client) {
             return httpagent.Binding{}, nil, &httpagent.Failure{Code: "unsupported_capability", Message: "需要原生工具流"}
         }
-        b := builder.NewSimpleBuilder(client).WithSessionID(r.ID)
-        if err := plugin.Install(ctx, b, host, plugin.Dispatch(tools.DispatchConfig{})); err != nil { return httpagent.Binding{}, nil, err }
-        a, err := b.BuildContext(ctx)
+        spec, err := plugin.Compose(ctx, host, builder.Spec{Client: client, Identity: builder.IdentityConfig{SessionID: r.ID}}, plugin.Dispatch(tools.DispatchConfig{}))
+        if err != nil { return httpagent.Binding{}, nil, err }
+        a, err := builder.Build(ctx, spec)
         if err != nil { return httpagent.Binding{}, nil, err }
         return httpagent.Native(a.ExecuteStream), nil, nil
     },
@@ -94,7 +94,7 @@ type WebSocketUpgrader interface {
 
 ### Hooks 与通知
 
-使用标准 HTTP 中间件注入 context。Agent/Plugin Hook 和 Dispatcher Pipeline 保持原有业务裁决与持久回放语义；它们与 Config.Observer 是不同接口。Observer 只观察 run.started/completed/failed/cancelled；它的错误和 panic 独立报告，不改变业务结果。Callback.OnStart 在 Builder 构建期触发，不能用来代替请求生命周期。
+使用标准 HTTP 中间件注入 context。Agent/Plugin Hook 和 Dispatcher Pipeline 保持原有业务裁决与持久回放语义；它们与 Config.Observer 是不同接口。Observer 只观察 run.started/completed/failed/cancelled；它的错误和 panic 独立报告，不改变业务结果。core/observe 记录的是 Agent 内部的运行事件，不能用来代替请求生命周期。
 
 ```go
 sender, err := httpagent.NewSender(httpagent.SenderConfig{

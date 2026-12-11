@@ -85,9 +85,7 @@ func (t *FileManagementTool) ArgsSchema() string {
 func (t *FileManagementTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("file_management_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// 验证路径安全性
@@ -115,10 +113,7 @@ func (t *FileManagementTool) Execute(ctx context.Context, input *interfaces.Tool
 	case "search":
 		result, err = t.searchFiles(ctx, params)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("file_management_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 
 	if err != nil {
@@ -168,11 +163,6 @@ func (t *FileManagementTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput
 	return nil
 }
 
-// WithCallbacks 实现 Runnable 接口
-func (t *FileManagementTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // WithConfig 实现 Runnable 接口
 func (t *FileManagementTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
 	return t
@@ -214,10 +204,7 @@ func (t *FileManagementTool) deleteFile(ctx context.Context, params *fileParams)
 // copyFile 复制文件
 func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	if params.Destination == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "destination is required for copy operation").
-			WithComponent("file_management_tool").
-			WithOperation("copyFile").
-			WithContext("source", params.Path)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "destination is required for copy operation")
 	}
 
 	// 验证目标路径
@@ -232,10 +219,7 @@ func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (
 	}
 
 	if srcInfo.IsDir() {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "use recursive option to copy directories").
-			WithComponent("file_management_tool").
-			WithOperation("copyFile").
-			WithContext("source", params.Path)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "use recursive option to copy directories")
 	}
 
 	// 打开源文件
@@ -277,10 +261,7 @@ func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (
 // moveFile 移动文件
 func (t *FileManagementTool) moveFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	if params.Destination == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "destination is required for move operation").
-			WithComponent("file_management_tool").
-			WithOperation("moveFile").
-			WithContext("source", params.Path)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "destination is required for move operation")
 	}
 
 	// 验证目标路径
@@ -366,10 +347,7 @@ func (t *FileManagementTool) listDirectory(ctx context.Context, params *filePara
 // searchFiles 搜索匹配的文件
 func (t *FileManagementTool) searchFiles(ctx context.Context, params *fileParams) (interface{}, error) {
 	if params.Pattern == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "pattern is required for search operation").
-			WithComponent("file_management_tool").
-			WithOperation("searchFiles").
-			WithContext("path", params.Path)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "pattern is required for search operation")
 	}
 
 	var matches []string
@@ -381,10 +359,7 @@ func (t *FileManagementTool) searchFiles(ctx context.Context, params *fileParams
 		var err error
 		pattern, err = regexp.Compile(params.Pattern)
 		if err != nil {
-			return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid regex pattern").
-				WithComponent("file_management_tool").
-				WithOperation("searchFiles").
-				WithContext("pattern", params.Pattern)
+			return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid regex pattern %q: %v", params.Pattern, err)
 		}
 	}
 

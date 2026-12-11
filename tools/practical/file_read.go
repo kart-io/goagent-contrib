@@ -92,9 +92,7 @@ func (t *FileReadTool) ArgsSchema() string {
 func (t *FileReadTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("file_read_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// 验证路径安全性
@@ -120,10 +118,7 @@ func (t *FileReadTool) Execute(ctx context.Context, input *interfaces.ToolInput)
 	case "analyze":
 		result, err = t.analyzeFile(ctx, params)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("file_read_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 
 	if err != nil {
@@ -173,11 +168,6 @@ func (t *FileReadTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]
 	return nil
 }
 
-// WithCallbacks 实现 Runnable 接口
-func (t *FileReadTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // WithConfig 实现 Runnable 接口
 func (t *FileReadTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
 	return t
@@ -192,12 +182,7 @@ func (t *FileReadTool) readFile(ctx context.Context, params *fileParams) (interf
 	}
 
 	if info.Size() > t.config.MaxFileSize {
-		return nil, agentErrors.New(agentErrors.CodeToolExecution, "file too large").
-			WithComponent("file_read_tool").
-			WithOperation("readFile").
-			WithContext("file_path", params.Path).
-			WithContext("size", info.Size()).
-			WithContext("max_size", t.config.MaxFileSize)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "file too large: %d bytes exceeds limit %d", info.Size(), t.config.MaxFileSize)
 	}
 
 	// 打开文件
@@ -286,11 +271,7 @@ func (t *FileReadTool) parseFile(ctx context.Context, params *fileParams) (inter
 	}
 
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeToolExecution, "failed to parse file").
-			WithComponent("file_read_tool").
-			WithOperation("parseFile").
-			WithContext("file_path", params.Path).
-			WithContext("format", format)
+		return nil, agentErrors.Wrapf(err, agentErrors.KindInternal, "failed to parse file %q as %s", params.Path, format)
 	}
 
 	return map[string]interface{}{

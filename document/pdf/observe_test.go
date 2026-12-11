@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kart-io/goagent-contrib/document"
 	"github.com/kart-io/goagent/core/observe"
 )
 
@@ -54,5 +55,33 @@ func TestPDFLoaderObserveEvents(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type panicTransport struct{}
+
+func (panicTransport) RoundTrip(*http.Request) (*http.Response, error) { panic("transport boom") }
+
+// 下载过程 panic 时记为 panic 失败事件，panic 原样继续向上抛出。改写全局 DefaultClient，不可并行。
+func TestPDFLoaderPanicObservedAsError(t *testing.T) {
+	old := http.DefaultClient.Transport
+	http.DefaultClient.Transport = panicTransport{}
+	t.Cleanup(func() { http.DefaultClient.Transport = old })
+	loads := map[string]func(*PDFLoader, context.Context){
+		"Load":       func(l *PDFLoader, ctx context.Context) { _, _ = l.Load(ctx) },
+		"LoadByPage": func(l *PDFLoader, ctx context.Context) { _, _ = l.LoadByPage(ctx) },
+	}
+	for name, load := range loads {
+		t.Run(name, func(t *testing.T) {
+			log := &eventLog{}
+			ctx := observe.WithObserver(context.Background(), log)
+			require.PanicsWithValue(t, "transport boom", func() {
+				load(NewPDFLoader(PDFLoaderConfig{Source: "http://127.0.0.1:1/a.pdf"}), ctx)
+			})
+			require.NotEmpty(t, log.events)
+			last := log.events[len(log.events)-1]
+			assert.Equal(t, document.EventTypeLoader+"_error", last.Type)
+			assert.Equal(t, observe.ErrorKindPanic, last.ErrorKind)
+		})
 	}
 }

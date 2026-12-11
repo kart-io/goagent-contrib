@@ -84,7 +84,13 @@ func (r *BaseRetriever) Invoke(ctx context.Context, query string) (_ []*interfac
 		return nil, err
 	}
 	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeRetriever, Path: r.Name})
-	defer func() { end(err, false) }()
+	defer func() {
+		if v := recover(); v != nil {
+			end(agentErrors.NewPanicError("检索器 "+r.Name, v), false)
+			panic(v)
+		}
+		end(err, false)
+	}()
 
 	// 执行检索（由子类实现）
 	docs, err := r.GetRelevantDocuments(ctx, query)

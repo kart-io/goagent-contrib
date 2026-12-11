@@ -51,7 +51,7 @@ func NewTextLoader(config TextLoaderConfig) *TextLoader {
 // Load 加载文本文件
 func (l *TextLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "text"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "text")
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)
@@ -127,7 +127,7 @@ func NewDirectoryLoader(config DirectoryLoaderConfig) *DirectoryLoader {
 // Load 加载目录中的所有文件
 func (l *DirectoryLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "directory"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "directory")
 
 	// 查找匹配的文件
 	var files []string

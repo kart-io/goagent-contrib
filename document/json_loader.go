@@ -58,7 +58,7 @@ func NewJSONLoader(config JSONLoaderConfig) *JSONLoader {
 // Load 加载 JSON 文件
 func (l *JSONLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "json"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "json")
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)

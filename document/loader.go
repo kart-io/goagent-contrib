@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/kart-io/goagent/core/observe"
+	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
 
@@ -55,7 +56,7 @@ func (l *BaseDocumentLoader) LoadAndSplit(
 	splitter TextSplitter,
 ) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "load_and_split"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "load_and_split")
 
 	// 加载文档
 	docs, err := loader.Load(ctx)
@@ -72,4 +73,14 @@ func (l *BaseDocumentLoader) LoadAndSplit(
 	}
 
 	return docs, nil
+}
+
+// endLoad 结束一段加载观察；panic 时记为 PanicError 失败事件后原样重新抛出，不吞成错误返回值。
+// 须直接用 defer 调用，recover 才能生效。
+func endLoad(end func(error, bool), err *error, path string) {
+	if v := recover(); v != nil {
+		end(errors.NewPanicError("文档加载器 "+path, v), false)
+		panic(v)
+	}
+	end(*err, false)
 }

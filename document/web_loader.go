@@ -67,7 +67,7 @@ func NewWebLoader(config WebLoaderConfig) *WebLoader {
 // Load 加载 Web 页面
 func (l *WebLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "web"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "web")
 
 	// 发送请求
 	resp, err := l.client.R().

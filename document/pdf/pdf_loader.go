@@ -63,7 +63,13 @@ func NewPDFLoader(config PDFLoaderConfig) *PDFLoader {
 // Load 加载 PDF 文档
 func (l *PDFLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
-	defer func() { end(err, false) }()
+	defer func() {
+		if v := recover(); v != nil {
+			end(errors.NewPanicError("PDF 加载器", v), false)
+			panic(v)
+		}
+		end(err, false)
+	}()
 
 	var pdfReader io.ReaderAt
 	var size int64
@@ -106,7 +112,13 @@ func (l *PDFLoader) LoadAndSplit(ctx context.Context, splitter document.TextSpli
 // 返回每页作为单独的文档
 func (l *PDFLoader) LoadByPage(ctx context.Context) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
-	defer func() { end(err, false) }()
+	defer func() {
+		if v := recover(); v != nil {
+			end(errors.NewPanicError("PDF 加载器", v), false)
+			panic(v)
+		}
+		end(err, false)
+	}()
 
 	var pdfReader io.ReaderAt
 	var size int64

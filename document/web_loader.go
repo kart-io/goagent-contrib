@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/utils/httpclient"
@@ -26,12 +26,11 @@ type WebLoader struct {
 
 // WebLoaderConfig Web 加载器配置
 type WebLoaderConfig struct {
-	URL             string
-	Headers         map[string]string
-	Timeout         time.Duration
-	StripHTML       bool
-	Metadata        map[string]interface{}
-	CallbackManager *core.CallbackManager
+	URL       string
+	Headers   map[string]string
+	Timeout   time.Duration
+	StripHTML bool
+	Metadata  map[string]interface{}
 }
 
 // NewWebLoader 创建 Web 加载器
@@ -55,7 +54,7 @@ func NewWebLoader(config WebLoaderConfig) *WebLoader {
 	})
 
 	return &WebLoader{
-		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata),
 		url:                config.URL,
 		headers:            config.Headers,
 		timeout:            config.Timeout,
@@ -65,16 +64,9 @@ func NewWebLoader(config WebLoaderConfig) *WebLoader {
 }
 
 // Load 加载 Web 页面
-func (l *WebLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"loader": "web",
-			"url":    errors.RedactURL(l.url),
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *WebLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "web"})
+	defer func() { end(err, false) }()
 
 	// 发送请求
 	resp, err := l.client.R().
@@ -82,20 +74,14 @@ func (l *WebLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 		SetHeaders(l.headers).
 		Get(l.url)
 	if err != nil {
-		// 错误文本含完整请求 URL，交给回调与调用方前先脱敏
+		// 错误文本含完整请求 URL，返回调用方前先脱敏
 		err = errors.RedactURLError(err)
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to fetch url")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to fetch url")
 	}
 
 	// 检查状态码
 	if resp.StatusCode() != 200 {
-		err := errors.New(errors.CodeInternal, "http status: "+resp.Status())
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
+		err := errors.New(errors.KindInternal, "http status: "+resp.Status())
 		return nil, err
 	}
 
@@ -115,16 +101,6 @@ func (l *WebLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 	metadata["status_code"] = resp.StatusCode()
 
 	doc := retrieval.NewDocument(content, metadata)
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_docs":       1,
-			"content_length": len(body),
-		}); err != nil {
-			return nil, err
-		}
-	}
 
 	return []*interfaces.Document{doc}, nil
 }

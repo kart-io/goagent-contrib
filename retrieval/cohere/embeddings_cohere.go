@@ -68,9 +68,7 @@ func NewCohereEmbedder(config CohereEmbedderConfig) (*CohereEmbedder, error) {
 		config.APIKey = os.Getenv("COHERE_API_KEY")
 	}
 	if config.APIKey == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "API key is required").
-			WithComponent("cohere_embedder").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "API key is required")
 	}
 
 	if config.Model == "" {
@@ -122,17 +120,13 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to marshal request").
-			WithComponent("cohere_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to marshal request")
 	}
 
 	// 创建 HTTP 请求
 	req, err := http.NewRequestWithContext(ctx, "POST", e.baseURL+"/embed", bytes.NewBuffer(jsonData))
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create request").
-			WithComponent("cohere_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create request")
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -141,9 +135,7 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 	// 发送请求
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to send request to Cohere").
-			WithComponent("cohere_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to send request to Cohere")
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -152,33 +144,22 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 	// 读取响应
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to read response").
-			WithComponent("cohere_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to read response")
 	}
 
 	// 检查错误响应
 	if resp.StatusCode != http.StatusOK {
 		var errResp cohereErrorResponse
 		if err := json.Unmarshal(body, &errResp); err == nil && errResp.Message != "" {
-			return nil, agentErrors.New(agentErrors.CodeRetrievalEmbedding, errResp.Message).
-				WithComponent("cohere_embedder").
-				WithOperation("embed").
-				WithContext("status_code", resp.StatusCode)
+			return nil, agentErrors.Newf(agentErrors.KindInternal, "Cohere API error (status %d): %s", resp.StatusCode, errResp.Message)
 		}
-		return nil, agentErrors.New(agentErrors.CodeRetrievalEmbedding, "Cohere API error").
-			WithComponent("cohere_embedder").
-			WithOperation("embed").
-			WithContext("status_code", resp.StatusCode).
-			WithContext("body", string(body))
+		return nil, agentErrors.Newf(agentErrors.KindInternal, "Cohere API error (status %d)", resp.StatusCode)
 	}
 
 	// 解析响应
 	var embedResp cohereEmbedResponse
 	if err := json.Unmarshal(body, &embedResp); err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to parse response").
-			WithComponent("cohere_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to parse response")
 	}
 
 	return embedResp.Embeddings, nil
@@ -198,9 +179,7 @@ func (e *CohereEmbedder) Embed(ctx context.Context, query string) ([]float32, er
 		return nil, err
 	}
 	if len(vectors) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "no embeddings returned").
-			WithComponent("cohere_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "no embeddings returned")
 	}
 	return vectors[0], nil
 }

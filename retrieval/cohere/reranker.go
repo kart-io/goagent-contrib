@@ -40,9 +40,7 @@ type CohereReranker struct {
 //   - error: 错误信息
 func NewCohereReranker(apiKey, model string, topN int) (*CohereReranker, error) {
 	if apiKey == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "Cohere API key is required").
-			WithComponent("cohere_reranker").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "Cohere API key is required")
 	}
 
 	if model == "" {
@@ -96,11 +94,7 @@ func (c *CohereReranker) Rerank(ctx context.Context, query string, docs []*inter
 		TopN:      &topN,
 	})
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "Cohere rerank API call failed").
-			WithComponent("cohere_reranker").
-			WithOperation("rerank").
-			WithContext("query", query).
-			WithContext("num_docs", len(docs))
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "Cohere rerank API call failed")
 	}
 
 	// 转换结果

@@ -10,6 +10,7 @@ import (
 
 	goredis "github.com/redis/go-redis/v9"
 
+	"github.com/kart-io/goagent/cache"
 	agentErrors "github.com/kart-io/goagent/errors"
 )
 
@@ -38,7 +39,7 @@ func (c *Cache) GetBytes(ctx context.Context, key string) ([]byte, error) {
 	ek := c.entryKey(key)
 	raw, err := c.cfg.Client.Get(ctx, ek).Bytes()
 	if errors.Is(err, goredis.Nil) {
-		return nil, agentErrors.ErrCacheMiss
+		return nil, cache.ErrCacheMiss
 	}
 	if err != nil {
 		return nil, fmt.Errorf("读取缓存条目失败：%w", err)
@@ -46,7 +47,7 @@ func (c *Cache) GetBytes(ctx context.Context, key string) ([]byte, error) {
 	e, err := decodeEntry(raw)
 	if err != nil {
 		c.discard(ctx, ek)
-		return nil, agentErrors.ErrCacheMiss
+		return nil, cache.ErrCacheMiss
 	}
 	ok, err := c.tokensMatch(ctx, e.tags, e.tokens)
 	if err != nil {
@@ -55,7 +56,7 @@ func (c *Cache) GetBytes(ctx context.Context, key string) ([]byte, error) {
 	if !ok {
 		// 可能误删同一时刻写入的新值，属允许的多删。
 		c.discard(ctx, ek)
-		return nil, agentErrors.ErrCacheMiss
+		return nil, cache.ErrCacheMiss
 	}
 	return e.value, nil
 }
@@ -65,7 +66,7 @@ func (c *Cache) discard(ctx context.Context, entryKey string) {
 	_ = c.cfg.Client.Del(ctx, entryKey).Err()
 }
 
-// SetBytes 写入无标签条目。ttl 须为正，否则返回 CodeInvalidInput（Redis 不接受非正的过期时间，也不应写入永不过期的键）。
+// SetBytes 写入无标签条目。ttl 须为正，否则返回 KindInvalidInput（Redis 不接受非正的过期时间，也不应写入永不过期的键）。
 func (c *Cache) SetBytes(ctx context.Context, key string, value []byte, ttl time.Duration) error {
 	ms, err := ttlMillis(ttl)
 	if err != nil {
@@ -311,10 +312,10 @@ func newToken() string {
 	return string(b)
 }
 
-// ttlMillis 把 ttl 向上取整到毫秒；非正的 ttl 返回 CodeInvalidInput。
+// ttlMillis 把 ttl 向上取整到毫秒；非正的 ttl 返回 KindInvalidInput。
 func ttlMillis(ttl time.Duration) (int64, error) {
 	if ttl <= 0 {
-		return 0, agentErrors.Newf(agentErrors.CodeInvalidInput, "缓存 TTL 须为正，得到 %v", ttl)
+		return 0, agentErrors.Newf(agentErrors.KindInvalidInput, "缓存 TTL 须为正，得到 %v", ttl)
 	}
 	ms := ttl.Milliseconds()
 	if ttl%time.Millisecond != 0 {

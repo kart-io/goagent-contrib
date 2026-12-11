@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
@@ -24,12 +24,11 @@ type MarkdownLoader struct {
 
 // MarkdownLoaderConfig Markdown 加载器配置
 type MarkdownLoaderConfig struct {
-	FilePath        string
-	RemoveImages    bool
-	RemoveLinks     bool
-	RemoveCodeFmt   bool
-	Metadata        map[string]interface{}
-	CallbackManager *core.CallbackManager
+	FilePath      string
+	RemoveImages  bool
+	RemoveLinks   bool
+	RemoveCodeFmt bool
+	Metadata      map[string]interface{}
 }
 
 // NewMarkdownLoader 创建 Markdown 加载器
@@ -42,7 +41,7 @@ func NewMarkdownLoader(config MarkdownLoaderConfig) *MarkdownLoader {
 	config.Metadata["source_type"] = "markdown"
 
 	return &MarkdownLoader{
-		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata),
 		filePath:           config.FilePath,
 		removeImages:       config.RemoveImages,
 		removeLinks:        config.RemoveLinks,
@@ -51,24 +50,14 @@ func NewMarkdownLoader(config MarkdownLoaderConfig) *MarkdownLoader {
 }
 
 // Load 加载 Markdown 文件
-func (l *MarkdownLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"loader":    "markdown",
-			"file_path": l.filePath,
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *MarkdownLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "markdown"})
+	defer func() { end(err, false) }()
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to read markdown file")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to read markdown file")
 	}
 
 	text := string(content)
@@ -87,15 +76,6 @@ func (l *MarkdownLoader) Load(ctx context.Context) ([]*interfaces.Document, erro
 	}
 
 	doc := retrieval.NewDocument(text, metadata)
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_docs": 1,
-		}); err != nil {
-			return nil, err
-		}
-	}
 
 	return []*interfaces.Document{doc}, nil
 }

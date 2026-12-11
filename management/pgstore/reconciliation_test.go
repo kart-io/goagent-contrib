@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/kart-io/goagent/core/durable"
-	agentErrors "github.com/kart-io/goagent/errors"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +55,7 @@ func TestReconciliationIdempotentAndConflict(t *testing.T) {
 			changed := base
 			changed.OperationRefs = append([]durable.OperationRef(nil), base.OperationRefs...)
 			mutate(&changed)
-			require.ErrorIs(t, s.RecordReconciliation(ctx, changed), agentErrors.ErrManagementConflict)
+			require.ErrorIs(t, s.RecordReconciliation(ctx, changed), mg.ErrManagementConflict)
 		})
 	}
 	got, err := s.Lookup(ctx, mg.Actor{TenantID: base.TenantID}, base.ID)
@@ -73,7 +72,7 @@ func TestReconciliationRejectsIncompleteRecord(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := sampleReconciliation(uniqueTenant(), "rec-1")
 			mutate(&r)
-			require.ErrorIs(t, s.RecordReconciliation(ctx, r), agentErrors.ErrManagementInvalid)
+			require.ErrorIs(t, s.RecordReconciliation(ctx, r), mg.ErrManagementInvalid)
 		})
 	}
 }
@@ -88,11 +87,11 @@ func TestReconciliationLookupIsTenantScoped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := s.Lookup(ctx, actor, "rec-1")
-			require.ErrorIs(t, err, agentErrors.ErrManagementNotFound)
+			require.ErrorIs(t, err, mg.ErrManagementNotFound)
 		})
 	}
 	_, err := s.Lookup(ctx, mg.Actor{TenantID: owner}, "missing")
-	require.ErrorIs(t, err, agentErrors.ErrManagementNotFound)
+	require.ErrorIs(t, err, mg.ErrManagementNotFound)
 	// The same ID in another tenant is an independent record.
 	other := sampleReconciliation(owner+"-other", "rec-1")
 	other.Resolution = "not_applied"

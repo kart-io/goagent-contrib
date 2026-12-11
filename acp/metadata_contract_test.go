@@ -11,7 +11,6 @@ import (
 
 	"github.com/kart-io/goagent/constants"
 	"github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 )
 
 func TestListPersistsBeforePromptAcrossStoreReopen(t *testing.T) {
@@ -75,7 +74,7 @@ type conflictStore struct {
 func (s *conflictStore) Append(ctx context.Context, id string, expected int64, events ...session.Event) (int64, error) {
 	s.attempts++
 	if s.attempts < 3 {
-		return 0, agentErrors.ErrSessionConflict
+		return 0, session.ErrSessionConflict
 	}
 	return s.Store.Append(ctx, id, expected, events...)
 }

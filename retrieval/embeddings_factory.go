@@ -242,23 +242,16 @@ func NewEmbedder(ctx context.Context, opts ...EmbedderOption) (Embedder, error) 
 		if options.CustomEmbedder != nil {
 			return options.CustomEmbedder, nil
 		}
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "custom embedder not provided").
-			WithComponent("embedder_factory").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "custom embedder not provided")
 	default:
 		// 检查是否为注册的自定义提供商
 		if factory, ok := getCustomProvider(options.Provider); ok {
 			return factory(ctx, options)
 		}
 		if pkg, ok := subpackageProviders[options.Provider]; ok {
-			return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "embedder provider "+string(options.Provider)+" requires importing "+pkg).
-				WithComponent("embedder_factory").
-				WithOperation("create")
+			return nil, agentErrors.New(agentErrors.KindInvalidConfig, "embedder provider "+string(options.Provider)+" requires importing "+pkg)
 		}
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "unsupported embedder provider").
-			WithComponent("embedder_factory").
-			WithOperation("create").
-			WithContext("provider", string(options.Provider))
+		return nil, agentErrors.Newf(agentErrors.KindInvalidConfig, "unsupported embedder provider %q", options.Provider)
 	}
 }
 

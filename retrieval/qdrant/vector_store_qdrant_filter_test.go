@@ -2,6 +2,7 @@ package qdrant
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
 
@@ -31,9 +33,20 @@ func TestQdrantFilter(t *testing.T) {
 	}, filter.Must, "按键排序，保证请求稳定")
 
 	for _, value := range []any{1.5, []string{"a"}, nil} {
-		_, err = qdrantFilter(map[string]any{"k": value})
-		assert.Error(t, err, "%T 无法精确匹配，必须报错而不是忽略", value)
+		_, err = qdrantFilter(map[string]any{"tenant_key": value})
+		require.Error(t, err, "%T 无法精确匹配，必须报错而不是忽略", value)
+		assert.Equal(t, agentErrors.KindInvalidInput, agentErrors.KindOf(err))
+		assert.Contains(t, err.Error(), `"tenant_key"`, "消息须带出出错的键")
+		assert.Contains(t, err.Error(), fmt.Sprintf("%T", value), "消息须带出值的类型")
 	}
+}
+
+// 文档与向量数量不一致在访问 Qdrant 之前拒绝，消息带出两个数量。
+func TestQdrantAddCountMismatch(t *testing.T) {
+	err := (&QdrantVectorStore{}).Add(context.Background(), []*interfaces.Document{{ID: "1"}, {ID: "2"}}, [][]float32{{1}})
+	require.Error(t, err)
+	assert.Equal(t, agentErrors.KindInvalidInput, agentErrors.KindOf(err))
+	assert.Contains(t, err.Error(), "2 documents, 1 vectors")
 }
 
 func TestRealQdrantRetrieveFilter(t *testing.T) {

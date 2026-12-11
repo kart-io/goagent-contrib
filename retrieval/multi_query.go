@@ -75,10 +75,7 @@ func (m *MultiQueryRetriever) GetRelevantDocuments(ctx context.Context, query st
 	// 1. 生成查询变体
 	queries, err := m.generateQueries(ctx, query)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeLLMRequest, "failed to generate queries").
-			WithComponent("multi_query_retriever").
-			WithOperation("get_relevant_documents").
-			WithContext("query", query)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to generate queries")
 	}
 
 	// 2. 对每个查询执行检索
@@ -88,7 +85,7 @@ func (m *MultiQueryRetriever) GetRelevantDocuments(ctx context.Context, query st
 	for _, q := range queries {
 		docs, err := m.Retriever.GetRelevantDocuments(ctx, q)
 		if err != nil {
-			return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalSearch, "query retrieval failed").WithContext("query", q)
+			return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "query retrieval failed")
 		}
 
 		for _, doc := range docs {
@@ -135,10 +132,7 @@ func (m *MultiQueryRetriever) generateQueries(ctx context.Context, query string)
 		MaxTokens:   500,
 	})
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeLLMRequest, "LLM generation failed").
-			WithComponent("multi_query_retriever").
-			WithOperation("generate_queries").
-			WithContext("query", query)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "LLM generation failed")
 	}
 
 	// 解析生成的查询
@@ -271,7 +265,7 @@ func (e *EnsembleRetriever) GetRelevantDocuments(ctx context.Context, query stri
 			return nil, ctx.Err()
 		}
 		if res.err != nil {
-			return nil, agentErrors.Wrap(res.err, agentErrors.CodeRetrievalSearch, "ensemble retrieval failed").WithContext("retriever_index", res.index)
+			return nil, agentErrors.Wrapf(res.err, agentErrors.KindOf(res.err), "ensemble retriever %d failed", res.index)
 		}
 		results[res.index] = res
 	}

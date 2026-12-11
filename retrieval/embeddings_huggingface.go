@@ -57,9 +57,7 @@ func NewHuggingFaceEmbedder(config HuggingFaceEmbedderConfig) (*HuggingFaceEmbed
 		}
 	}
 	if config.APIKey == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "API key is required").
-			WithComponent("huggingface_embedder").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "API key is required")
 	}
 
 	if config.Model == "" {
@@ -113,17 +111,13 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to marshal request").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to marshal request")
 	}
 
 	// 创建 HTTP 请求
 	req, err := http.NewRequestWithContext(ctx, "POST", e.endpoint, bytes.NewBuffer(jsonData))
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create request").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create request")
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -132,9 +126,7 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 	// 发送请求
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to send request to Hugging Face").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to send request to Hugging Face")
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -143,25 +135,16 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 	// 读取响应
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to read response").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to read response")
 	}
 
 	// 检查错误响应
 	if resp.StatusCode != http.StatusOK {
 		var errResp hfErrorResponse
 		if err := json.Unmarshal(body, &errResp); err == nil && errResp.Error != "" {
-			return nil, agentErrors.New(agentErrors.CodeRetrievalEmbedding, errResp.Error).
-				WithComponent("huggingface_embedder").
-				WithOperation("embed").
-				WithContext("status_code", resp.StatusCode)
+			return nil, agentErrors.Newf(agentErrors.KindInternal, "Hugging Face API error (status %d): %s", resp.StatusCode, errResp.Error)
 		}
-		return nil, agentErrors.New(agentErrors.CodeRetrievalEmbedding, "Hugging Face API error").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed").
-			WithContext("status_code", resp.StatusCode).
-			WithContext("body", string(body))
+		return nil, agentErrors.Newf(agentErrors.KindInternal, "Hugging Face API error (status %d)", resp.StatusCode)
 	}
 
 	// 解析响应 - Hugging Face 返回格式为 [][]float64 或 [][][]float64
@@ -171,9 +154,7 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 		// 尝试解析为 [][][]float64（某些模型返回此格式）
 		var nestedEmbeddings [][][]float64
 		if err := json.Unmarshal(body, &nestedEmbeddings); err != nil {
-			return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to parse response").
-				WithComponent("huggingface_embedder").
-				WithOperation("embed")
+			return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to parse response")
 		}
 		// 取每个文本的第一个 token 嵌入（通常是 [CLS] token）
 		embeddings = make([][]float64, len(nestedEmbeddings))
@@ -203,9 +184,7 @@ func (e *HuggingFaceEmbedder) Embed(ctx context.Context, query string) ([]float3
 		return nil, err
 	}
 	if len(vectors) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "no embeddings returned").
-			WithComponent("huggingface_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "no embeddings returned")
 	}
 	return vectors[0], nil
 }

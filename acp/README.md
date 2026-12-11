@@ -5,7 +5,8 @@
 ```go
 srv := acp.NewServer(func(ctx context.Context, s *acp.Session) (acp.Runner, error) {
     p := s.Pipeline()
-    p.Pre = append(p.Pre, askBeforeWrite) // 返回 tools.PreAsk 的钩子触发编辑器审批
+    // 返回 tools.PreAsk 的钩子触发编辑器审批；HookSpec.Name 在同一 Agent 内须唯一
+    p.Pre = append(p.Pre, tools.PreRule{Spec: tools.HookSpec{Name: "ask-before-write"}, Hook: askBeforeWrite})
     reg := tools.NewRegistry()
     _ = reg.Register(readFileTool(s.FileSystem()))
     _ = reg.Register(runCommandTool(s.Executor()))
@@ -13,11 +14,12 @@ srv := acp.NewServer(func(ctx context.Context, s *acp.Session) (acp.Runner, erro
     if err != nil {
         return nil, err
     }
-    agent, err := builder.NewSimpleBuilder(model).
-        WithSessionID(s.ID()). // 必须：工具通知按会话 ID 路由
-        WithSessionLog(store). // 与 WithSessionStore 同一个 Store
-        WithTools(d.Tools()...).
-        Build()
+    agent, err := builder.Build(ctx, builder.Spec{
+        Client:   model,
+        Tools:    d.Tools(),
+        Identity: builder.IdentityConfig{SessionID: s.ID()},   // 必须：工具通知按会话 ID 路由
+        Context:  builder.ContextConfig{SessionLog: store},    // 与 WithSessionStore 同一个 Store
+    })
     if err != nil {
         return nil, err // 不要直接 return Build()：err 非空时会得到非 nil 接口里的 nil 指针
     }
@@ -34,12 +36,12 @@ if err := srv.Serve(ctx, os.Stdin, os.Stdout); err != nil {
 
 ## 装配约定
 
-- 每个 ACP 会话调用一次 Factory，构建时必须 `WithSessionID(s.ID())`，否则工具调用报错。
+- 每个 ACP 会话调用一次 Factory，构建时必须设 `Spec.Identity.SessionID = s.ID()`，否则工具调用报错。
 - Factory 收到的 ctx 只覆盖构建过程：SDK 在 `session/new`、`session/load` 返回时取消它，连接、子进程等长期资源不能绑定到它上面。
 - Factory 获得 MCP、插件等资源后立即用 `s.OnClose(func(ctx context.Context) error)` 注册释放，按逆序各执行一次；Factory 部分失败也会回滚。关闭开始后不接受新回调，注册失败须自行释放。Runner 的既有 io.Closer 仍保留并先执行，不要对同一资源再注册 OnClose；关闭错误会报告。生产者尚未退出时保留资源所有权，关闭超时返回错误并拒绝新任务，实际退出后继续回收。
 - 工具须经 `s.Pipeline()` 所在的 `tools.Dispatcher` 注册，才有工具通知与审批；本模块无法检测遗漏。
 - 审批：宿主向 `s.Pipeline().Pre` 追加返回 `tools.PreAsk` 的钩子；不追加则直接执行。"本会话允许"选项仅在 PreAsk 决定带 `Grant` 时出现。不要替换已装好的第 0 项与 `Approver`；宿主追加的 Post 替换的结果不反映在编辑器通知中。
-- `acp.WithSessionStore` 开启 `session/load` 与 `session/list`，Factory 须用同一 Store 调用 `WithSessionLog`（会话日志只支持原生工具流）。
+- `acp.WithSessionStore` 开启 `session/load` 与 `session/list`，Factory 须把同一 Store 设为 `Spec.Context.SessionLog`（会话日志只支持原生工具流）。
 - `s.MCPServers()` 是编辑器要求连接的 MCP 服务器，可交给 goagent 的 `mcp/remote`。
 
 ## 工具调用通知

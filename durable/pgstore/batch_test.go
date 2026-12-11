@@ -12,7 +12,6 @@ import (
 	"github.com/kart-io/goagent/constants"
 	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 )
 
 // A failure on the second database write must roll back the first write, not
@@ -67,7 +66,7 @@ func TestScopedSaveAllFencingAndIsolation(t *testing.T) {
 		durable.Write{ID: "a", Snapshot: &durable.Snapshot{Version: "new"}},
 		durable.Write{ID: "z", Snapshot: &durable.Snapshot{Version: "new"}},
 	)
-	require.ErrorIs(t, err, agentErrors.ErrLeaseLost)
+	require.ErrorIs(t, err, durable.ErrLeaseLost)
 	for _, id := range []string{"a", "z"} {
 		snap, err := b.Scope("tenant").Load(ctx, id)
 		require.NoError(t, err)
@@ -88,7 +87,7 @@ func TestAppendAllDatabaseRollback(t *testing.T) {
 	require.Error(t, err)
 	for _, id := range []string{"a", "z"} {
 		_, err := s.Read(ctx, id, 0)
-		require.ErrorIs(t, err, agentErrors.ErrSessionNotFound)
+		require.ErrorIs(t, err, session.ErrSessionNotFound)
 	}
 	ids, err := s.List(ctx)
 	require.NoError(t, err)
@@ -103,14 +102,14 @@ func TestAppendAllCompareOnlyAndEncoding(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []int64{0}, lasts)
 	_, err = s.Read(ctx, "empty", 0)
-	require.ErrorIs(t, err, agentErrors.ErrSessionNotFound)
+	require.ErrorIs(t, err, session.ErrSessionNotFound)
 	_, err = s.AppendAll(ctx,
 		session.AppendBatch{ID: "a", Events: []session.Event{{Type: "test", Data: json.RawMessage(`{}`)}}},
 		session.AppendBatch{ID: "z", Events: []session.Event{{Type: "test", Data: json.RawMessage(`{`)}}},
 	)
 	require.Error(t, err)
 	_, err = s.Read(ctx, "a", 0)
-	require.ErrorIs(t, err, agentErrors.ErrSessionNotFound)
+	require.ErrorIs(t, err, session.ErrSessionNotFound)
 }
 
 func TestAppendAllConcurrentReverseOrder(t *testing.T) {
@@ -134,9 +133,9 @@ func TestAppendAllConcurrentReverseOrder(t *testing.T) {
 	close(start)
 	first, second := <-done, <-done
 	if first == nil {
-		require.ErrorIs(t, second, agentErrors.ErrSessionConflict)
+		require.ErrorIs(t, second, session.ErrSessionConflict)
 	} else {
-		require.ErrorIs(t, first, agentErrors.ErrSessionConflict)
+		require.ErrorIs(t, first, session.ErrSessionConflict)
 		require.NoError(t, second)
 	}
 	for _, id := range []string{"a", "z"} {
@@ -167,10 +166,10 @@ func TestAppendAllSnapshotLeaseFencing(t *testing.T) {
 		session.AppendBatch{ID: "a", Events: []session.Event{{Type: "test", Data: json.RawMessage(`{}`)}}},
 		session.AppendBatch{ID: "z", Events: []session.Event{snapshot}},
 	)
-	require.ErrorIs(t, err, agentErrors.ErrLeaseLost)
+	require.ErrorIs(t, err, durable.ErrLeaseLost)
 	for _, id := range []string{"a", "z"} {
 		_, err := b.Read(ctx, id, 0)
-		require.ErrorIs(t, err, agentErrors.ErrSessionNotFound)
+		require.ErrorIs(t, err, session.ErrSessionNotFound)
 	}
 }
 

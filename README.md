@@ -48,7 +48,11 @@ index, err := pgvector.New(ctx, pgvector.Config{Pool: pool})                    
 
 mc := builder.ModelCache{Cache: rc, TTL: time.Minute, TagKey: tagKey, Erase: builder.EraseRequired} // 所有实例同一个 TagKey（≥32 字节）
 mem, err := memory.New(memory.Config{Durable: store, Index: index, Embedder: embedder, OnErase: mc.Eraser()})
-agent, err := builder.NewSimpleBuilder(client).WithSessionLog(sessions).WithLongTermMemory(mem).WithModelCache(mc).Build()
+agent, err := builder.Build(ctx, builder.Spec{
+	Client:  client,
+	Model:   builder.ModelConfig{ModelCache: &mc},
+	Context: builder.ContextConfig{SessionLog: sessions, LongTermMemory: mem},
+})
 ```
 
 - **Redis 要求**：Redis 7 及以上；连接主节点（不能读从节点，`New` 会拒绝）；`maxmemory-policy` 建议 `noeviction`，否则 `New` 记录告警，被淘汰的标签集合会让部分条目只能等 TTL 回收。不支持 Ring 客户端。配置 `WaitReplicas` 时，令牌已删除后的重试会临时写入一个键，`noeviction` 且内存已满时返回 OOM 错误，释放内存后重试即可。
@@ -69,7 +73,7 @@ defer store.Close(ctx)
 - **建表**：`pgstore.Schema` 由宿主纳入自己的迁移流程，`New` 只校验 `pgstore.SchemaVersion`。
 - **前置条件**：直连主库（不能指向读副本）；高可用部署须同步复制并隔离旧主；`LeaseTTL`（默认 30 秒）须大于主备切换时长。详见包文档。
 - **从 FileStore 迁移**：停止所有实例，等进行中与等待审批的运行结束，用 `pgstore.ImportFileStore` 离线导入根命名空间的快照，再切换。两种 Store 不能混跑；作用域数据（上下文证据）无法导入。
-- **会话日志**：`pgstore.NewSessionStore(ctx, store)` 返回 `session.Store`，与 `store` 共享连接池与租约，传给 `builder.WithSessionLog`；持久运行用 `session.DurableStore(sessions, id)`，对话与操作快照位于同一会话。须另建 `pgstore.SessionSchema`（依赖 `Schema` 的租约表），`NewSessionStore` 校验 `pgstore.SessionSchemaVersion`。追加持久快照时校验租约，被接管后的旧持有者写入返回 `durable.ErrLeaseLost`，因此快照只能在持锁时追加。
+- **会话日志**：`pgstore.NewSessionStore(ctx, store)` 返回 `session.Store`，与 `store` 共享连接池与租约，填入 `builder.Spec` 的 `Context.SessionLog`；持久运行用 `session.DurableStore(sessions, id)`，对话与操作快照位于同一会话。须另建 `pgstore.SessionSchema`（依赖 `Schema` 的租约表），`NewSessionStore` 校验 `pgstore.SessionSchemaVersion`。追加持久快照时校验租约，被接管后的旧持有者写入返回 `durable.ErrLeaseLost`，因此快照只能在持锁时追加。
 - **设计**：[多实例 durable.Store 设计](https://github.com/kart-io/goagent/blob/master/docs/superpowers/specs/2026-10-29-multi-instance-durable-store.md)。
 
 ## durable/gormstore

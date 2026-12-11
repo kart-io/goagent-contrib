@@ -549,17 +549,6 @@ func TestWebScraperTool_Batch(t *testing.T) {
 	}
 }
 
-// TestWebScraperTool_WithCallbacks 测试 WithCallbacks 方法
-func TestWebScraperTool_WithCallbacks(t *testing.T) {
-	tool := NewWebScraperTool()
-
-	// 应该返回相同的工具实例
-	result := tool.WithCallbacks()
-	if result != tool {
-		t.Error("WithCallbacks 应该返回同一个实例")
-	}
-}
-
 // TestWebScraperTool_WithConfig 测试 WithConfig 方法
 func TestWebScraperTool_WithConfig(t *testing.T) {
 	tool := NewWebScraperTool()

@@ -405,7 +405,7 @@ func TestBaseRetrieverLimitTopK(t *testing.T) {
 	}
 }
 
-// TestBaseRetrieverInvoke tests invoke method with callbacks
+// TestBaseRetrieverInvoke tests invoke method
 func TestBaseRetrieverInvoke(t *testing.T) {
 	ctx := context.Background()
 

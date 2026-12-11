@@ -143,9 +143,9 @@ func TestNativeKeepsPluginToolExecution(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, host.Start(context.Background()))
 			t.Cleanup(func() { require.NoError(t, host.Stop(context.Background())) })
-			b := builder.NewSimpleBuilder(client).WithMaxIterations(4)
-			require.NoError(t, plugin.Install(context.Background(), b, host))
-			agent, err := b.Build()
+			spec, err := plugin.Compose(context.Background(), host, builder.Spec{Client: client, Loop: builder.LoopConfig{MaxIterations: 4}})
+			require.NoError(t, err)
+			agent, err := builder.Build(context.Background(), spec)
 			require.NoError(t, err)
 			var out *builder.AgentOutput
 			if entry == "runnable" {

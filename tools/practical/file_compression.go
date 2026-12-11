@@ -82,9 +82,7 @@ func (t *FileCompressionTool) ArgsSchema() string {
 func (t *FileCompressionTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("file_compression_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// 验证路径安全性
@@ -106,10 +104,7 @@ func (t *FileCompressionTool) Execute(ctx context.Context, input *interfaces.Too
 	case "decompress":
 		result, err = t.decompressFile(ctx, params)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("file_compression_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 
 	if err != nil {
@@ -159,11 +154,6 @@ func (t *FileCompressionTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutpu
 	return nil
 }
 
-// WithCallbacks 实现 Runnable 接口
-func (t *FileCompressionTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // WithConfig 实现 Runnable 接口
 func (t *FileCompressionTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
 	return t
@@ -192,10 +182,7 @@ func (t *FileCompressionTool) compressFile(ctx context.Context, params *filePara
 	case "zip":
 		return t.compressZip(params.Path, outputPath)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported compression format").
-			WithComponent("file_compression_tool").
-			WithOperation("compressFile").
-			WithContext("compression", compression)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported compression format %q", compression)
 	}
 }
 
@@ -348,10 +335,7 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	} else if strings.HasSuffix(params.Path, ".zip") {
 		compression = "zip"
 	} else {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "cannot detect compression format").
-			WithComponent("file_compression_tool").
-			WithOperation("decompressFile").
-			WithContext("file_path", params.Path)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "cannot detect compression format")
 	}
 
 	outputPath := params.Destination
@@ -365,10 +349,7 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	case "zip":
 		return t.decompressZip(params.Path, outputPath)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported compression format").
-			WithComponent("file_compression_tool").
-			WithOperation("decompressFile").
-			WithContext("compression", compression)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported compression format %q", compression)
 	}
 }
 

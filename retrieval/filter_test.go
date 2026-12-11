@@ -97,7 +97,7 @@ func TestVectorStoreRetrieverRetrieve(t *testing.T) {
 		r := NewVectorStoreRetriever(NewMockVectorStore(), DefaultRetrieverConfig())
 		_, err := r.Retrieve(ctx, interfaces.RetrievalRequest{Query: "q", Filter: map[string]any{"tenant_id": "a"}})
 		require.Error(t, err)
-		assert.Equal(t, agentErrors.CodeInvalidInput, agentErrors.GetCode(err))
+		assert.Equal(t, agentErrors.KindInvalidInput, agentErrors.KindOf(err))
 	})
 	t.Run("无过滤条件时退回普通检索", func(t *testing.T) {
 		r := NewVectorStoreRetriever(newTenantStore(t), RetrieverConfig{TopK: 2})

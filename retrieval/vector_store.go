@@ -78,18 +78,11 @@ func (v *VectorStoreRetriever) GetRelevantDocuments(ctx context.Context, query s
 		// MMR 需要额外参数，这里简化为相似度搜索
 		docs, err = v.VectorStore.SimilaritySearch(ctx, query, v.TopK)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unknown search type").
-			WithComponent("vector_store_retriever").
-			WithOperation("get_relevant_documents").
-			WithContext("search_type", string(v.SearchType))
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "unknown search type")
 	}
 
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalSearch, "vector store search failed").
-			WithComponent("vector_store_retriever").
-			WithOperation("get_relevant_documents").
-			WithContext("query", query).
-			WithContext("topK", v.TopK)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "vector store search failed")
 	}
 
 	return docs, nil
@@ -107,10 +100,7 @@ func (v *VectorStoreRetriever) Retrieve(ctx context.Context, req interfaces.Retr
 	switch v.SearchType {
 	case SearchTypeSimilarity, SearchTypeSimilarityScoreThreshold, SearchTypeMMR:
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unknown search type").
-			WithComponent("vector_store_retriever").
-			WithOperation("retrieve").
-			WithContext("search_type", string(v.SearchType))
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "unknown search type")
 	}
 
 	var docs []*interfaces.Document
@@ -118,17 +108,12 @@ func (v *VectorStoreRetriever) Retrieve(ctx context.Context, req interfaces.Retr
 	if store, ok := v.VectorStore.(interfaces.RequestRetriever); ok {
 		docs, err = store.Retrieve(ctx, req)
 	} else if len(req.Filter) > 0 {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "vector store does not support metadata filters").
-			WithComponent("vector_store_retriever").
-			WithOperation("retrieve")
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "vector store does not support metadata filters")
 	} else {
 		docs, err = v.VectorStore.SimilaritySearchWithScore(ctx, req.Query, req.TopK)
 	}
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalSearch, "vector store search failed").
-			WithComponent("vector_store_retriever").
-			WithOperation("retrieve").
-			WithContext("topK", req.TopK)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "vector store search failed")
 	}
 	if v.SearchType == SearchTypeSimilarityScoreThreshold {
 		docs = v.FilterByScore(docs)

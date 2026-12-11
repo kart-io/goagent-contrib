@@ -9,7 +9,6 @@ import (
 	"github.com/kart-io/goagent/constants"
 	"github.com/kart-io/goagent/core/durable"
 	coreSession "github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/llm"
 	mg "github.com/kart-io/goagent/management"
@@ -46,7 +45,7 @@ func (onceTool) DurableOperationPolicy() durable.OperationPolicy {
 }
 
 func processFactory(pool *pgxpool.Pool, tenant string) mg.Factory {
-	return adapters.NativeFactory{Check: func(context.Context, mg.Version) error { return nil }, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, ap tools.Approver) (*builder.SimpleAgentBuilder, func(context.Context) error, error) {
+	return adapters.NativeFactory{Check: func(context.Context, mg.Version) error { return nil }, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, ap tools.Approver) (builder.Spec, func(context.Context) error, error) {
 		reg := tools.NewRegistry()
 		e := reg.Register(onceTool{tools.NewBaseTool("refund", "退款", `{"type":"object"}`, func(ctx context.Context, in *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 			_, e := pool.Exec(ctx, `INSERT INTO mg_case_counters VALUES($1,'effect',1) ON CONFLICT(tenant,kind) DO UPDATE SET n=mg_case_counters.n+1`, tenant)
@@ -56,17 +55,17 @@ func processFactory(pool *pgxpool.Pool, tenant string) mg.Factory {
 			return &interfaces.ToolOutput{Success: e == nil, Result: "退款完成"}, e
 		})})
 		if e != nil {
-			return nil, nil, e
+			return builder.Spec{}, nil, e
 		}
-		d, e := tools.NewDispatcher(reg, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreHook{func(context.Context, *tools.Call) (tools.PreDecision, error) {
+		d, e := tools.NewDispatcher(reg, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreRule{{Spec: tools.HookSpec{Name: "refund-approval"}, Hook: func(context.Context, *tools.Call) (tools.PreDecision, error) {
 			return tools.PreDecision{Kind: tools.PreAsk}, nil
-		}}, Approver: ap}})
+		}}}, Approver: ap}})
 		if e != nil {
-			return nil, nil, e
+			return builder.Spec{}, nil, e
 		}
 		var requests atomic.Int32
 		model := persistentModel{&scriptModel{requests: &requests, version: v.Version}, pool, tenant}
-		return builder.NewSimpleBuilder(model).WithTools(d.Tools()...).WithMaxIterations(4), nil, nil
+		return builder.Spec{Client: model, Tools: d.Tools(), Loop: builder.LoopConfig{MaxIterations: 4}}, nil, nil
 	}}
 }
 func TestRecoveryChild(t *testing.T) {
@@ -167,7 +166,7 @@ func TestForkCrashAfterLogCopy(t *testing.T) {
 	cfg := f.cfg
 	cfg.ConfirmWorkerStopped = func(context.Context, string, int64) error {
 		if crashed.ProcessState == nil {
-			return agentErrors.ErrManagementBusy
+			return mg.ErrManagementBusy
 		}
 		return nil
 	}
@@ -225,7 +224,7 @@ func TestApprovalSurvivesProcessKillAndRestart(t *testing.T) {
 	cfg := f.cfg
 	cfg.ConfirmWorkerStopped = func(context.Context, string, int64) error {
 		if child.ProcessState == nil {
-			return agentErrors.ErrManagementBusy
+			return mg.ErrManagementBusy
 		}
 		return nil
 	}

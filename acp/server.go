@@ -14,8 +14,8 @@ import (
 	"github.com/kart-io/goagent/harness/env"
 )
 
-// Factory 为每个 ACP 会话构建一个 Agent。构建时必须 WithSessionID(s.ID())，工具经 s.Pipeline()
-// 所在的 tools.Dispatcher 注册；配置了会话存储时还须 WithSessionLog 使用同一个 Store。
+// Factory 为每个 ACP 会话构建一个 Agent。构建时必须设 Spec.Identity.SessionID = s.ID()，工具经 s.Pipeline()
+// 所在的 tools.Dispatcher 注册；配置了会话存储时还须 Spec.Context.SessionLog 使用同一个 Store。
 // ctx 只覆盖构建过程：SDK 在 session/new、session/load 返回时取消它，长期资源不能绑定到它上面。
 type Factory func(ctx context.Context, s *Session) (Runner, error)
 
@@ -34,7 +34,7 @@ func WithAgentInfo(name, version string) Option {
 	return func(s *Server) { s.name, s.version = name, version }
 }
 
-// WithSessionStore 开启 session/load 与 session/list；Factory 须以同一 Store 调用 WithSessionLog。
+// WithSessionStore 开启 session/load 与 session/list；Factory 须把同一 Store 设为 Spec.Context.SessionLog。
 func WithSessionStore(store session.Store) Option {
 	return func(s *Server) { s.store = store }
 }

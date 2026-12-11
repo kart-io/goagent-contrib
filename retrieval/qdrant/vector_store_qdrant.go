@@ -58,9 +58,7 @@ func NewQdrantVectorStore(ctx context.Context, config QdrantConfig) (*QdrantVect
 	}
 
 	if config.CollectionName == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "collection name is required").
-			WithComponent("qdrant_store").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "collection name is required")
 	}
 
 	if config.VectorSize <= 0 {
@@ -100,10 +98,7 @@ func NewQdrantVectorStore(ctx context.Context, config QdrantConfig) (*QdrantVect
 
 	client, err := qdrant.NewClient(clientConfig)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create Qdrant client").
-			WithComponent("qdrant_store").
-			WithOperation("create").
-			WithContext("url", agentErrors.RedactURL(config.URL))
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create Qdrant client")
 	}
 
 	store := &QdrantVectorStore{
@@ -125,10 +120,7 @@ func (q *QdrantVectorStore) ensureCollection(ctx context.Context) error {
 	// 检查集合是否存在
 	exists, err := q.client.CollectionExists(ctx, q.config.CollectionName)
 	if err != nil {
-		return agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to check collection existence").
-			WithComponent("qdrant_store").
-			WithOperation("ensure_collection").
-			WithContext("collection", q.config.CollectionName)
+		return agentErrors.Wrapf(err, agentErrors.KindOf(err), "failed to check collection %q existence", q.config.CollectionName)
 	}
 
 	if exists {
@@ -154,10 +146,7 @@ func (q *QdrantVectorStore) ensureCollection(ctx context.Context) error {
 		}),
 	})
 	if err != nil {
-		return agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create collection").
-			WithComponent("qdrant_store").
-			WithOperation("ensure_collection").
-			WithContext("collection", q.config.CollectionName)
+		return agentErrors.Wrapf(err, agentErrors.KindOf(err), "failed to create collection %q", q.config.CollectionName)
 	}
 
 	return nil
@@ -170,11 +159,7 @@ func (q *QdrantVectorStore) Add(ctx context.Context, docs []*interfaces.Document
 	}
 
 	if len(docs) != len(vectors) {
-		return agentErrors.New(agentErrors.CodeInvalidInput, "number of documents and vectors must match").
-			WithComponent("qdrant_store").
-			WithOperation("add_documents").
-			WithContext("num_docs", len(docs)).
-			WithContext("num_vectors", len(vectors))
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "number of documents and vectors must match: %d documents, %d vectors", len(docs), len(vectors))
 	}
 
 	// 转换为 Qdrant points
@@ -222,11 +207,7 @@ func (q *QdrantVectorStore) Add(ctx context.Context, docs []*interfaces.Document
 			Points:         batch,
 		})
 		if err != nil {
-			return agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to upsert points").
-				WithComponent("qdrant_store").
-				WithOperation("add_documents").
-				WithContext("batch_start", i).
-				WithContext("batch_end", end)
+			return agentErrors.Wrapf(err, agentErrors.KindOf(err), "failed to upsert points [%d, %d)", i, end)
 		}
 	}
 
@@ -276,10 +257,7 @@ func (q *QdrantVectorStore) AddDocuments(ctx context.Context, docs []*interfaces
 
 	vectors, err := q.config.Embedder.EmbedBatch(ctx, texts)
 	if err != nil {
-		return agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to generate vectors").
-			WithComponent("qdrant_store").
-			WithOperation("add_documents").
-			WithContext("num_docs", len(docs))
+		return agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to generate vectors")
 	}
 
 	return q.Add(ctx, docs, vectors)
@@ -290,10 +268,7 @@ func (q *QdrantVectorStore) Search(ctx context.Context, query string, topK int) 
 	// 生成查询向量
 	queryVector, err := q.config.Embedder.Embed(ctx, query)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to embed query").
-			WithComponent("qdrant_store").
-			WithOperation("search").
-			WithContext("query", query)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to embed query")
 	}
 
 	return q.SearchByVector(ctx, queryVector, topK)
@@ -308,9 +283,7 @@ func (q *QdrantVectorStore) Retrieve(ctx context.Context, req interfaces.Retriev
 	}
 	queryVector, err := q.config.Embedder.Embed(ctx, req.Query)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to embed query").
-			WithComponent("qdrant_store").
-			WithOperation("retrieve")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to embed query")
 	}
 	return q.searchByVector(ctx, queryVector, req.TopK, filter)
 }
@@ -337,11 +310,7 @@ func qdrantFilter(filter map[string]any) (*qdrant.Filter, error) {
 		case int64:
 			conditions = append(conditions, qdrant.NewMatchInt(key, value))
 		default:
-			return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported metadata filter value").
-				WithComponent("qdrant_store").
-				WithOperation("retrieve").
-				WithContext("key", key).
-				WithContext("type", fmt.Sprintf("%T", value))
+			return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported metadata filter value for key %q: %T", key, value)
 		}
 	}
 	return &qdrant.Filter{Must: conditions}, nil
@@ -366,10 +335,7 @@ func (q *QdrantVectorStore) searchByVector(ctx context.Context, queryVector []fl
 		WithPayload:    qdrant.NewWithPayload(true),
 	})
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalSearch, "failed to search vectors").
-			WithComponent("qdrant_store").
-			WithOperation("search_by_vector").
-			WithContext("topK", topK)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to search vectors")
 	}
 
 	// 转换结果为文档
@@ -471,10 +437,7 @@ func (q *QdrantVectorStore) Delete(ctx context.Context, ids []string) error {
 		},
 	})
 	if err != nil {
-		return agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to delete points").
-			WithComponent("qdrant_store").
-			WithOperation("delete_documents").
-			WithContext("num_ids", len(ids))
+		return agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to delete points")
 	}
 
 	return nil
@@ -494,10 +457,7 @@ func (q *QdrantVectorStore) Update(ctx context.Context, docs []*interfaces.Docum
 
 	vectors, err := q.config.Embedder.EmbedBatch(ctx, texts)
 	if err != nil {
-		return agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to generate vectors for update").
-			WithComponent("qdrant_store").
-			WithOperation("update_documents").
-			WithContext("num_docs", len(docs))
+		return agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to generate vectors for update")
 	}
 
 	// Qdrant 的 Upsert 操作会自动处理更新

@@ -12,7 +12,6 @@ import (
 	"github.com/kart-io/goagent/codec/json"
 	"github.com/kart-io/goagent/constants"
 	"github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 	mg "github.com/kart-io/goagent/management"
 	"strings"
 )
@@ -31,7 +30,7 @@ func table(kind string) (string, error) {
 			return "mg_" + k, nil
 		}
 	}
-	return "", agentErrors.ErrManagementInvalid
+	return "", mg.ErrManagementInvalid
 }
 
 // Migrate 在一个事务里执行 Schema，供测试、示例和没有迁移流程的宿主使用；
@@ -47,14 +46,14 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 }
 func New(ctx context.Context, pool *pgxpool.Pool) (*Store, error) {
 	if pool == nil {
-		return nil, agentErrors.ErrManagementInvalid
+		return nil, mg.ErrManagementInvalid
 	}
 	var v int
 	if err := pool.QueryRow(ctx, `SELECT version FROM mg_schema`).Scan(&v); err != nil {
 		return nil, err
 	}
 	if v != SchemaVersion {
-		return nil, agentErrors.ErrManagementUnsupported
+		return nil, mg.ErrManagementUnsupported
 	}
 	return &Store{pool}, nil
 }
@@ -81,7 +80,7 @@ func (t transaction) Get(ctx context.Context, kind, tenant, id string) (d mg.Doc
 	d.Kind = kind
 	err = t.db.QueryRow(ctx, `SELECT tenant_id,id,revision,created_at,data FROM `+tbl+` WHERE tenant_id=$1 AND id=$2`, tenant, id).Scan(&d.TenantID, &d.ID, &d.Revision, &d.CreatedAt, &d.Data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = agentErrors.ErrManagementNotFound
+		err = mg.ErrManagementNotFound
 	}
 	return
 }
@@ -93,7 +92,7 @@ func (t transaction) Insert(ctx context.Context, d mg.Document) error {
 	_, err = t.db.Exec(ctx, `INSERT INTO `+tbl+`(tenant_id,id,revision,created_at,data)VALUES($1,$2,$3,$4,$5)`, d.TenantID, d.ID, d.Revision, d.CreatedAt, d.Data)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && (pe.Code == "23505" || pe.Code == "23503") {
-		return agentErrors.ErrManagementConflict
+		return mg.ErrManagementConflict
 	}
 	return err
 }
@@ -104,7 +103,7 @@ func (t transaction) CAS(ctx context.Context, d mg.Document, expected int64) err
 	}
 	tag, err := t.db.Exec(ctx, `UPDATE `+tbl+` SET revision=$1,data=$2 WHERE tenant_id=$3 AND id=$4 AND revision=$5`, d.Revision, d.Data, d.TenantID, d.ID, expected)
 	if err == nil && tag.RowsAffected() != 1 {
-		return agentErrors.ErrManagementConflict
+		return mg.ErrManagementConflict
 	}
 	return err
 }
@@ -115,7 +114,7 @@ func (t transaction) Delete(ctx context.Context, kind, tenant, id string, rev in
 	}
 	tag, err := t.db.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, rev)
 	if err == nil && tag.RowsAffected() != 1 {
-		return agentErrors.ErrManagementConflict
+		return mg.ErrManagementConflict
 	}
 	return err
 }
@@ -128,7 +127,7 @@ const scanPage = 1000
 // rows otherwise; a negative Limit is invalid.
 func (t transaction) List(ctx context.Context, kind string, sel mg.Selection) ([]mg.Document, error) {
 	if sel.Query.Limit < 0 {
-		return nil, agentErrors.ErrManagementInvalid
+		return nil, mg.ErrManagementInvalid
 	}
 	if sel.Query.Limit > 0 {
 		return t.listPage(ctx, kind, sel, sel.Query.Limit)
@@ -161,7 +160,7 @@ func (t transaction) listPage(ctx context.Context, kind string, sel mg.Selection
 	if sel.TenantID != "" {
 		where = append(where, "tenant_id="+add(sel.TenantID))
 	} else if !sel.Visibility.All {
-		return nil, agentErrors.ErrManagementForbidden
+		return nil, mg.ErrManagementForbidden
 	}
 	q := sel.Query
 	for _, f := range []struct{ field, value string }{{"agent_id", q.AgentID}, {"session_id", q.SessionID}, {"task_id", q.TaskID}} {
@@ -230,7 +229,7 @@ func (t transaction) listPage(ctx context.Context, kind string, sel mg.Selection
 func (s *Store) History(ctx context.Context, id string, after int64, limit int, types []string) (mg.HistoryPage, error) {
 	empty := mg.HistoryPage{Items: []session.Event{}, NextSeq: after}
 	if limit < 0 {
-		return empty, agentErrors.ErrManagementInvalid
+		return empty, mg.ErrManagementInvalid
 	}
 	size := limit
 	if limit == 0 {

@@ -6,7 +6,6 @@ import (
 	"github.com/kart-io/goagent/builder"
 	"github.com/kart-io/goagent/codec/json"
 	"github.com/kart-io/goagent/constants"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/llm"
 	mg "github.com/kart-io/goagent/management"
@@ -46,22 +45,22 @@ func (m *scriptModel) CompleteToolsStream(_ context.Context, r *llm.CompletionRe
 	return ch, nil
 }
 func nativeFactory(effects, requests *atomic.Int32) mg.Factory {
-	return adapters.NativeFactory{Check: func(context.Context, mg.Version) error { return nil }, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, approver tools.Approver) (*builder.SimpleAgentBuilder, func(context.Context) error, error) {
+	return adapters.NativeFactory{Check: func(context.Context, mg.Version) error { return nil }, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, approver tools.Approver) (builder.Spec, func(context.Context) error, error) {
 		reg := tools.NewRegistry()
 		err := reg.Register(tools.NewBaseTool("refund", "退还金额", `{"type":"object","properties":{"amount":{"type":"integer"}},"required":["amount"],"additionalProperties":false}`, func(context.Context, *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 			effects.Add(1)
 			return &interfaces.ToolOutput{Success: true, Result: "退款凭证"}, nil
 		}))
 		if err != nil {
-			return nil, nil, err
+			return builder.Spec{}, nil, err
 		}
-		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreHook{func(context.Context, *tools.Call) (tools.PreDecision, error) {
+		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreRule{{Spec: tools.HookSpec{Name: "refund-approval"}, Hook: func(context.Context, *tools.Call) (tools.PreDecision, error) {
 			return tools.PreDecision{Kind: tools.PreAsk, Feedback: "退款需审核"}, nil
-		}}, Approver: approver}})
+		}}}, Approver: approver}})
 		if err != nil {
-			return nil, nil, err
+			return builder.Spec{}, nil, err
 		}
-		return builder.NewSimpleBuilder(&scriptModel{requests: requests, version: v.Version}).WithTools(d.Tools()...).WithMaxIterations(4), nil, nil
+		return builder.Spec{Client: &scriptModel{requests: requests, version: v.Version}, Tools: d.Tools(), Loop: builder.LoopConfig{MaxIterations: 4}}, nil, nil
 	}}
 }
 func TestHostRegisterPublishSessionTaskApprovalResume(t *testing.T) {
@@ -84,7 +83,7 @@ func TestHostRegisterPublishSessionTaskApprovalResume(t *testing.T) {
 	task, err = f.s.GetTask(f.ctx, f.actor, task.ID)
 	require.NoError(t, err)
 	_, err = f.s.ResumeTask(f.ctx, f.actor, mg.ResumeTaskRequest{IdempotencyKey: uuid.NewString(), TaskID: task.ID, ExpectedRevision: task.Revision, WaitID: ap.Wait.ID, Input: json.RawMessage(`"approve"`)})
-	require.ErrorIs(t, err, agentErrors.ErrManagementApprovalRequired)
+	require.ErrorIs(t, err, mg.ErrManagementApprovalRequired)
 	_, err = f.s.DecideApproval(f.ctx, f.actor, mg.DecisionRequest{IdempotencyKey: uuid.NewString(), ApprovalID: ap.ID, ExpectedRevision: ap.Revision, Decision: "approve", Reason: "退款符合规则"})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {

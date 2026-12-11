@@ -36,7 +36,7 @@ func TestExpandedForkRejectsDisabledAgent(t *testing.T) {
 	require.NoError(t, err)
 	request := mg.ForkSessionRequest{IdempotencyKey: uuid.NewString(), SessionID: source.ID, ExpectedRevision: source.Revision}
 	_, err = f.s.ForkSession(f.ctx, f.actor, request)
-	require.ErrorIs(t, err, agentErrors.ErrManagementConflict, "停用Agent不得通过Fork创建新Session")
+	require.ErrorIs(t, err, mg.ErrManagementConflict, "停用Agent不得通过Fork创建新Session")
 	page, err := f.s.ListSessions(f.ctx, f.actor, mg.Query{AgentID: agent.ID})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1, "拒绝的Fork不得留下子会话")
@@ -81,7 +81,7 @@ func TestExpandedTenantIdempotencyKeysAreIndependent(t *testing.T) {
 		require.Equal(t, row.id, page.Items[0].ID)
 	}
 	_, err = f.s.GetAgent(f.ctx, other, first.ID)
-	require.ErrorIs(t, err, agentErrors.ErrManagementNotFound)
+	require.ErrorIs(t, err, mg.ErrManagementNotFound)
 }
 
 func TestExpandedQueueCapacityRecoversAfterQueuedCancel(t *testing.T) {
@@ -99,7 +99,7 @@ func TestExpandedQueueCapacityRecoversAfterQueuedCancel(t *testing.T) {
 	require.NoError(t, err)
 	request := mg.SubmitTaskRequest{IdempotencyKey: uuid.NewString(), SessionID: se.ID, Input: json.RawMessage(`"取消释放容量后执行"`)}
 	_, err = f.s.SubmitTask(f.ctx, f.actor, request)
-	require.ErrorIs(t, err, agentErrors.ErrManagementBusy)
+	require.ErrorIs(t, err, mg.ErrManagementBusy)
 	page, err := f.s.ListTasks(f.ctx, f.actor, mg.Query{SessionID: se.ID})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1, "容量拒绝不得留下未确认任务")
@@ -134,10 +134,10 @@ func TestExpandedInputResumeAfterHostRebuild(t *testing.T) {
 		BuildGraph: func(ctx context.Context, version mg.Version, resources mg.Resources) (*workflow.DurableGraph[int], func(context.Context) error, error) {
 			graph := workflow.NewGraph[int]()
 			if err := graph.AddNode("collect", func(ctx context.Context, current int) (int, error) {
-				raw, err := durable.AwaitInput(ctx, "amount", json.RawMessage(`{"question":"请输入正整数金额"}`), func(raw json.RawMessage) error {
+				raw, err := durable.Await(ctx, durable.WaitToken[json.RawMessage]("amount"), json.RawMessage(`{"question":"请输入正整数金额"}`), func(raw json.RawMessage) error {
 					var amount int
 					if json.Unmarshal(raw, &amount) != nil || amount <= 0 {
-						return agentErrors.Newf(agentErrors.CodeInvalidInput, "金额必须为正整数")
+						return agentErrors.New(agentErrors.KindInvalidInput, "金额必须为正整数")
 					}
 					return nil
 				})
@@ -187,7 +187,7 @@ func TestExpandedInputResumeAfterHostRebuild(t *testing.T) {
 	require.NoError(t, err)
 	f.worker(t)
 	_, err = f.s.ResumeTask(f.ctx, f.actor, mg.ResumeTaskRequest{IdempotencyKey: uuid.NewString(), TaskID: task.ID, ExpectedRevision: waiting.Revision, WaitID: "伪造等待点", Input: json.RawMessage(`42`)})
-	require.ErrorIs(t, err, agentErrors.ErrManagementInvalid)
+	require.ErrorIs(t, err, mg.ErrManagementInvalid)
 	_, err = f.s.ResumeTask(f.ctx, f.actor, mg.ResumeTaskRequest{IdempotencyKey: uuid.NewString(), TaskID: task.ID, ExpectedRevision: waiting.Revision, WaitID: waiting.Waits[0].ID, Input: json.RawMessage(`-1`)})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
@@ -216,5 +216,5 @@ func TestExpandedInputResumeAfterHostRebuild(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, run.Attempts, 3, "初次等待、拒绝输入和有效续跑各一次，幂等重投不新增尝试")
 	_, err = f.s.ResumeTask(f.ctx, f.actor, mg.ResumeTaskRequest{IdempotencyKey: uuid.NewString(), TaskID: task.ID, ExpectedRevision: run.Task.Revision, WaitID: request.WaitID, Input: json.RawMessage(`99`)})
-	require.ErrorIs(t, err, agentErrors.ErrManagementConflict)
+	require.ErrorIs(t, err, mg.ErrManagementConflict)
 }

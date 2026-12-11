@@ -48,9 +48,7 @@ func NewVertexAIEmbedder(ctx context.Context, config VertexAIEmbedderConfig) (*V
 		}
 	}
 	if config.ProjectID == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "project ID is required").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "project ID is required")
 	}
 
 	if config.Location == "" {
@@ -71,9 +69,7 @@ func NewVertexAIEmbedder(ctx context.Context, config VertexAIEmbedderConfig) (*V
 		option.WithEndpoint(endpoint),
 	)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create Vertex AI client").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("create")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create Vertex AI client")
 	}
 
 	// 构建模型端点
@@ -104,10 +100,7 @@ func (e *VertexAIEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]
 			"task_type": "RETRIEVAL_DOCUMENT",
 		})
 		if err != nil {
-			return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create instance").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("text_index", i)
+			return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create instance")
 		}
 		instances[i] = structpb.NewStructValue(instance)
 	}
@@ -120,10 +113,7 @@ func (e *VertexAIEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]
 
 	resp, err := e.client.Predict(ctx, req)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to get embeddings from Vertex AI").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed").
-			WithContext("num_texts", len(texts))
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to get embeddings from Vertex AI")
 	}
 
 	// 解析响应
@@ -132,42 +122,27 @@ func (e *VertexAIEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]
 		// 提取嵌入向量
 		predStruct := pred.GetStructValue()
 		if predStruct == nil {
-			return nil, agentErrors.New(agentErrors.CodeInternal, "invalid prediction response").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("prediction_index", i)
+			return nil, agentErrors.New(agentErrors.KindInternal, "invalid prediction response")
 		}
 
 		embeddings := predStruct.Fields["embeddings"]
 		if embeddings == nil {
-			return nil, agentErrors.New(agentErrors.CodeInternal, "embeddings field not found").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("prediction_index", i)
+			return nil, agentErrors.New(agentErrors.KindInternal, "embeddings field not found")
 		}
 
 		embeddingsStruct := embeddings.GetStructValue()
 		if embeddingsStruct == nil {
-			return nil, agentErrors.New(agentErrors.CodeInternal, "invalid embeddings structure").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("prediction_index", i)
+			return nil, agentErrors.New(agentErrors.KindInternal, "invalid embeddings structure")
 		}
 
 		values := embeddingsStruct.Fields["values"]
 		if values == nil {
-			return nil, agentErrors.New(agentErrors.CodeInternal, "values field not found").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("prediction_index", i)
+			return nil, agentErrors.New(agentErrors.KindInternal, "values field not found")
 		}
 
 		listVal := values.GetListValue()
 		if listVal == nil {
-			return nil, agentErrors.New(agentErrors.CodeInternal, "invalid values list").
-				WithComponent("vertex_ai_embedder").
-				WithOperation("embed").
-				WithContext("prediction_index", i)
+			return nil, agentErrors.New(agentErrors.KindInternal, "invalid values list")
 		}
 
 		vector := make([]float32, len(listVal.Values))
@@ -188,9 +163,7 @@ func (e *VertexAIEmbedder) Embed(ctx context.Context, query string) ([]float32, 
 		"task_type": "RETRIEVAL_QUERY",
 	})
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInternal, "failed to create instance").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create instance")
 	}
 
 	// 发送请求
@@ -201,52 +174,37 @@ func (e *VertexAIEmbedder) Embed(ctx context.Context, query string) ([]float32, 
 
 	resp, err := e.client.Predict(ctx, req)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to get query embedding from Vertex AI").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query").
-			WithContext("query", truncateString(query, 100))
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to get query embedding from Vertex AI")
 	}
 
 	if len(resp.Predictions) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "no predictions returned").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "no predictions returned")
 	}
 
 	// 解析响应
 	predStruct := resp.Predictions[0].GetStructValue()
 	if predStruct == nil {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "invalid prediction response").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "invalid prediction response")
 	}
 
 	embeddings := predStruct.Fields["embeddings"]
 	if embeddings == nil {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "embeddings field not found").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "embeddings field not found")
 	}
 
 	embeddingsStruct := embeddings.GetStructValue()
 	if embeddingsStruct == nil {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "invalid embeddings structure").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "invalid embeddings structure")
 	}
 
 	values := embeddingsStruct.Fields["values"]
 	if values == nil {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "values field not found").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "values field not found")
 	}
 
 	listVal := values.GetListValue()
 	if listVal == nil {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "invalid values list").
-			WithComponent("vertex_ai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "invalid values list")
 	}
 
 	vector := make([]float32, len(listVal.Values))
@@ -263,12 +221,4 @@ func (e *VertexAIEmbedder) Close() error {
 		return e.client.Close()
 	}
 	return nil
-}
-
-// truncateString 截断字符串（用于日志）
-func truncateString(s string, maxLen int) string {
-	if len(s) <= maxLen {
-		return s
-	}
-	return s[:maxLen] + "..."
 }

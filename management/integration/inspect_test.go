@@ -5,7 +5,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/kart-io/goagent/codec/json"
 	"github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/execution"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
@@ -49,7 +48,7 @@ func TestNativeInspectCompletedDoesNotRepeatModel(t *testing.T) {
 	require.NoError(t, e)
 	defer cancel()
 	binding, e := factory.Build(ctx, version, mg.Resources{Task: task, Session: se, Scope: scope, Journal: j, Sessions: f.cfg.Sessions, ApprovalReader: func(context.Context, string) (mg.Approval, error) {
-		return mg.Approval{}, agentErrors.ErrManagementForbidden
+		return mg.Approval{}, mg.ErrManagementForbidden
 	}})
 	require.NoError(t, e)
 	beforeEvents, e := f.cfg.Sessions.Read(ctx, se.LogID, 0)

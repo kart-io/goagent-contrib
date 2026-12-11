@@ -136,7 +136,7 @@ func TestToolErrorReportsFailed(t *testing.T) {
 }
 
 func TestSessionIDMismatch(t *testing.T) {
-	factory := func(_ context.Context, s *Session) (Runner, error) {
+	factory := func(ctx context.Context, s *Session) (Runner, error) {
 		reg := tools.NewRegistry()
 		if err := reg.Register(echoTool("lookup", nil, "")); err != nil {
 			return nil, err
@@ -145,7 +145,12 @@ func TestSessionIDMismatch(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		agent, err := builder.NewSimpleBuilder(newModel(calls("lookup"))).WithSessionID("other").WithTools(d.Tools()...).WithMaxIterations(4).Build()
+		agent, err := builder.Build(ctx, builder.Spec{
+			Client:   newModel(calls("lookup")),
+			Tools:    d.Tools(),
+			Identity: builder.IdentityConfig{SessionID: "other"},
+			Loop:     builder.LoopConfig{MaxIterations: 4},
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +160,7 @@ func TestSessionIDMismatch(t *testing.T) {
 	h.initialize(t, acpsdk.ClientCapabilities{})
 	_, err := h.prompt(t, h.newSession(t, t.TempDir()), "查")
 	requireCode(t, err, -32603)
-	require.ErrorContains(t, err, "WithSessionID")
+	require.ErrorContains(t, err, "Identity.SessionID")
 	require.Empty(t, h.editor.statuses("call-1"))
 }
 
@@ -221,7 +226,7 @@ func TestParallelCalls(t *testing.T) {
 
 // argFactory 以 ReturnArgumentErrors 注册工具，参数错误交还模型而不中止本轮。
 func argFactory(model *scriptModel, tool interfaces.Tool) Factory {
-	return func(_ context.Context, s *Session) (Runner, error) {
+	return func(ctx context.Context, s *Session) (Runner, error) {
 		reg := tools.NewRegistry()
 		if err := reg.Register(tool); err != nil {
 			return nil, err
@@ -230,7 +235,12 @@ func argFactory(model *scriptModel, tool interfaces.Tool) Factory {
 		if err != nil {
 			return nil, err
 		}
-		agent, err := builder.NewSimpleBuilder(model).WithSessionID(s.ID()).WithTools(d.Tools()...).WithMaxIterations(4).Build()
+		agent, err := builder.Build(ctx, builder.Spec{
+			Client:   model,
+			Tools:    d.Tools(),
+			Identity: builder.IdentityConfig{SessionID: s.ID()},
+			Loop:     builder.LoopConfig{MaxIterations: 4},
+		})
 		if err != nil {
 			return nil, err
 		}

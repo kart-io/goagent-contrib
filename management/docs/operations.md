@@ -1,6 +1,6 @@
 # 统一管理服务运行与恢复
 
-当前管理服务、adapters、httpapi 已迁入 GoAgent；使用核心 `management` 和 `errors.ErrManagement*` 入口。跨仓验证须按 [扩展说明](../README.md) 显式指定包含新包的 GOAGENT_CORE_ROOT。
+当前管理服务、adapters、httpapi 已迁入 GoAgent；使用核心 `management` 和 `management.ErrManagement*` 入口。跨仓验证须按 [扩展说明](../README.md) 显式指定包含新包的 GOAGENT_CORE_ROOT。
 
 ## 部署和依赖
 

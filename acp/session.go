@@ -79,7 +79,7 @@ func newSession(c *conn, id, cwd string, mcp []acpsdk.McpServer) (*Session, erro
 	return s, nil
 }
 
-// ID 是 ACP 会话 ID，构建 Agent 时须 WithSessionID(s.ID())。
+// ID 是 ACP 会话 ID，构建 Agent 时须设 Spec.Identity.SessionID = s.ID()。
 func (s *Session) ID() string { return s.id }
 
 // Cwd 是编辑器给出的工作区绝对路径。

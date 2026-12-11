@@ -63,7 +63,7 @@ var (
 )
 
 // New 校验配置、服务端版本与"令牌读写都到主节点"的前提后返回 Cache；不关闭 Client，由调用方负责。
-// 配置错误（含服务端版本过低、连到从节点）返回 CodeInvalidInput；连接或读取服务端信息失败时包装底层错误返回，不带错误码。
+// 配置错误（含服务端版本过低、连到从节点）返回 KindInvalidInput；连接或读取服务端信息失败时包装底层错误返回，不新增 Kind。
 func New(ctx context.Context, cfg Config) (*Cache, error) {
 	if err := validateConfig(cfg); err != nil {
 		return nil, err
@@ -92,7 +92,7 @@ func New(ctx context.Context, cfg Config) (*Cache, error) {
 		return nil, err
 	}
 	if major < minRedisMajor {
-		return nil, agentErrors.Newf(agentErrors.CodeInvalidInput, "cache/redis 需要 Redis %d 及以上，服务端主版本为 %d", minRedisMajor, major)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "cache/redis 需要 Redis %d 及以上，服务端主版本为 %d", minRedisMajor, major)
 	}
 	// Cluster 客户端只把命令路由到主节点（ReadOnly 等选项已在上面拒绝），不逐个检查。
 	if _, ok := cfg.Client.(*goredis.ClusterClient); !ok {
@@ -110,23 +110,23 @@ func New(ctx context.Context, cfg Config) (*Cache, error) {
 func validateConfig(cfg Config) error {
 	switch client := cfg.Client.(type) {
 	case nil:
-		return agentErrors.New(agentErrors.CodeInvalidInput, "cache/redis 需要 Client")
+		return agentErrors.New(agentErrors.KindInvalidInput, "cache/redis 需要 Client")
 	case *goredis.Ring:
-		return agentErrors.New(agentErrors.CodeInvalidInput, "cache/redis 不支持 Ring 客户端：客户端分片在主从切换与迁槽时语义不同")
+		return agentErrors.New(agentErrors.KindInvalidInput, "cache/redis 不支持 Ring 客户端：客户端分片在主从切换与迁槽时语义不同")
 	case *goredis.ClusterClient:
 		opt := client.Options()
 		if opt.ReadOnly || opt.RouteByLatency || opt.RouteRandomly {
-			return agentErrors.New(agentErrors.CodeInvalidInput,
+			return agentErrors.New(agentErrors.KindInvalidInput,
 				"cache/redis 不支持 ReadOnly、RouteByLatency、RouteRandomly：读到从节点上滞后的令牌会让已删除条目可读")
 		}
 	case *goredis.Client:
 	default:
 		if cfg.WaitReplicas > 0 {
-			return agentErrors.Newf(agentErrors.CodeInvalidInput, "cache/redis 的 WaitReplicas 需要 *redis.Client 或 *redis.ClusterClient，得到 %T", client)
+			return agentErrors.Newf(agentErrors.KindInvalidInput, "cache/redis 的 WaitReplicas 需要 *redis.Client 或 *redis.ClusterClient，得到 %T", client)
 		}
 	}
 	if cfg.DeleteBatch < 0 || cfg.WaitReplicas < 0 || cfg.WaitTimeout < 0 {
-		return agentErrors.New(agentErrors.CodeInvalidInput, "cache/redis 配置无效：DeleteBatch、WaitReplicas、WaitTimeout 不能为负")
+		return agentErrors.New(agentErrors.KindInvalidInput, "cache/redis 配置无效：DeleteBatch、WaitReplicas、WaitTimeout 不能为负")
 	}
 	return nil
 }
@@ -138,7 +138,7 @@ func requireMaster(ctx context.Context, client goredis.UniversalClient) error {
 		return fmt.Errorf("执行 ROLE 失败：%w", err)
 	}
 	if len(role) == 0 || role[0] != "master" {
-		return agentErrors.Newf(agentErrors.CodeInvalidInput, "cache/redis 须连接主节点，ROLE 返回 %v：读到从节点上滞后的令牌会让已删除条目可读", role)
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "cache/redis 须连接主节点，ROLE 返回 %v：读到从节点上滞后的令牌会让已删除条目可读", role)
 	}
 	return nil
 }

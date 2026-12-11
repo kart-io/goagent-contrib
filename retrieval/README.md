@@ -40,7 +40,6 @@ type Retriever interface {
 - `Stream` - 流式检索
 - `Batch` - 批量检索
 - `Pipe` - 管道连接
-- `WithCallbacks` - 添加回调
 
 ## 检索器类型
 
@@ -243,29 +242,19 @@ results, err := rerankingRetriever.GetRelevantDocuments(ctx, query)
 
 ## 高级功能
 
-### 1. 回调系统
+### 1. 观察事件
 
-为检索过程添加监控和日志：
+`Invoke` 通过 `core/observe` 发出 `retriever_start`、`retriever_end` 或 `retriever_error` 事件，`Path` 为检索器名称。事件不携带查询和文档；观察者只读，不能改写或拒绝检索结果。
 
 ```go
-// 自定义回调
-type MyCallback struct {
-    core.BaseCallback
-}
+import "github.com/kart-io/goagent/core/observe"
 
-func (c *MyCallback) OnStart(ctx context.Context, input interface{}) error {
-    fmt.Printf("Starting retrieval: %v\n", input)
-    return nil
-}
-
-func (c *MyCallback) OnEnd(ctx context.Context, output interface{}) error {
-    docs := output.([]*retrieval.Document)
-    fmt.Printf("Retrieved %d documents\n", len(docs))
-    return nil
-}
-
-// 使用回调
-retriever := retriever.WithCallbacks(&MyCallback{})
+ctx = observe.WithObserver(ctx, observe.ObserverFunc(func(ctx context.Context, e observe.Event) {
+    if e.Type == retrieval.EventTypeRetriever+"_error" {
+        log.Printf("retriever %s failed: %s", e.Path, e.ErrorKind)
+    }
+}))
+docs, err := retriever.Invoke(ctx, query)
 ```
 
 ### 2. 管道操作
@@ -473,12 +462,9 @@ config.TopK = 5      // 通常 3-10 个结果足够
 config.MinScore = 0.3 // 过滤低质量结果
 ```
 
-### 4. 使用回调监控性能
+### 4. 用观察事件监控性能
 
-```go
-metricsCallback := &MetricsCallback{}
-retriever := retriever.WithCallbacks(metricsCallback)
-```
+`retriever_end` 与 `retriever_error` 事件的 `Duration` 字段记录本次检索耗时，见上文“观察事件”。
 
 ### 5. 批量处理优化性能
 
@@ -577,6 +563,7 @@ go run examples/advanced_retrieval.go
 
 ## 相关模块
 
-- `core` - 核心 Runnable 接口和回调系统
+- `core` - 核心 Runnable 接口
+- `core/observe` - 只读观察事件
 - `llm` - LLM 客户端（用于 MultiQueryRetriever）
 - `chain` - 链式调用（用于构建 RAG 链）

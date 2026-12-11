@@ -94,7 +94,11 @@ func (h *HybridRetriever) GetRelevantDocuments(ctx context.Context, query string
 		select {
 		case res := <-results:
 			if res.err != nil {
-				return nil, agentErrors.Wrap(res.err, agentErrors.CodeRetrievalSearch, "hybrid retrieval failed").WithContext("vector", res.vector)
+				side := "keyword"
+				if res.vector {
+					side = "vector"
+				}
+				return nil, agentErrors.Wrapf(res.err, agentErrors.KindOf(res.err), "hybrid %s retrieval failed", side)
 			}
 			if res.vector {
 				vectorResult = res
@@ -116,10 +120,7 @@ func (h *HybridRetriever) GetRelevantDocuments(ctx context.Context, query string
 	case FusionStrategyCombSum:
 		fused = h.combSumFusion(vectorResult.docs, keywordResult.docs)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "unknown fusion strategy").
-			WithComponent("hybrid_retriever").
-			WithOperation("get_relevant_documents").
-			WithContext("strategy", string(h.FusionStrategy))
+		return nil, agentErrors.Newf(agentErrors.KindInvalidConfig, "unknown fusion strategy %q", h.FusionStrategy)
 	}
 
 	// 排序

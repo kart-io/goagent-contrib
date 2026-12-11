@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -76,7 +75,7 @@ func TestRetentionKeepsLiveKeysAndUnconfirmedDependencies(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, counts["tasks"])
 	_, err = service.GetTask(f.ctx, f.actor, task.ID)
-	require.ErrorIs(t, err, agentErrors.ErrManagementNotFound)
+	require.ErrorIs(t, err, mg.ErrManagementNotFound)
 	same, err := service.SubmitTask(f.ctx, f.actor, request)
 	require.NoError(t, err)
 	require.Equal(t, task.ID, same.ID, "清理结果后仍有效的幂等键必须复用原响应")
@@ -118,7 +117,7 @@ func TestInvalidRetentionAndTypedNilTracerAreRejected(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorIs(t, err, agentErrors.ErrManagementInvalid)
+			require.ErrorIs(t, err, mg.ErrManagementInvalid)
 		})
 	}
 }

@@ -151,9 +151,7 @@ func (t *APICallerTool) ArgsSchema() string {
 func (t *APICallerTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseAPIInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("api_caller_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 	return t.execute(ctx, params)
 }
@@ -162,10 +160,7 @@ func (t *APICallerTool) Execute(ctx context.Context, input *interfaces.ToolInput
 func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interfaces.ToolOutput, error) {
 	// Check rate limit
 	if !t.rateLimiter.Allow() {
-		return nil, agentErrors.New(agentErrors.CodeToolExecution, "rate limit exceeded").
-			WithComponent("api_caller_tool").
-			WithOperation("execute").
-			WithContext("url", agentErrors.RedactURL(params.URL))
+		return nil, agentErrors.New(agentErrors.KindRateLimited, "rate limit exceeded")
 	}
 
 	// Check cache for GET requests
@@ -246,10 +241,6 @@ func (t *APICallerTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any
 	return nil
 }
 
-func (t *APICallerTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 func (t *APICallerTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
 	return t
 }
@@ -326,11 +317,7 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 
 	// Set authentication
 	if err := t.setAuthenticationResty(req, params.Auth); err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeToolExecution, "authentication error").
-			WithComponent("api_caller_tool").
-			WithOperation("executeRequest").
-			WithContext("url", agentErrors.RedactURL(params.URL)).
-			WithContext("auth_type", params.Auth.Type)
+		return nil, err
 	}
 
 	// Set body if provided
@@ -353,10 +340,7 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 	case shared.MethodPatch:
 		resp, err = req.Patch(fullURL)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported HTTP method").
-			WithComponent("api_caller_tool").
-			WithOperation("executeRequest").
-			WithContext("method", params.Method)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported HTTP method %q", params.Method)
 	}
 
 	// If attemptCount is still 0 (hook didn't fire), set it to 1
@@ -390,13 +374,7 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 
 	// Check for HTTP errors
 	if resp.StatusCode() >= 400 {
-		return result, agentErrors.New(agentErrors.CodeToolExecution, "HTTP request failed").
-			WithComponent("api_caller_tool").
-			WithOperation("executeRequest").
-			WithContext("url", agentErrors.RedactURL(params.URL)).
-			WithContext("method", params.Method).
-			WithContext("status_code", resp.StatusCode()).
-			WithContext("status", resp.Status())
+		return result, agentErrors.Newf(agentErrors.KindInternal, "HTTP request failed: %s %s returned %s", params.Method, agentErrors.RedactURL(params.URL), resp.Status())
 	}
 
 	return result, nil
@@ -412,9 +390,7 @@ func (t *APICallerTool) setAuthenticationResty(req *resty.Request, auth *authCon
 	case "bearer":
 		token, ok := auth.Credentials["token"].(string)
 		if !ok {
-			return agentErrors.New(agentErrors.CodeInvalidInput, "bearer auth requires 'token' credential").
-				WithComponent("api_caller_tool").
-				WithOperation("setAuthenticationResty")
+			return agentErrors.New(agentErrors.KindInvalidInput, "bearer auth requires 'token' credential")
 		}
 		req.SetAuthToken(token)
 
@@ -426,9 +402,7 @@ func (t *APICallerTool) setAuthenticationResty(req *resty.Request, auth *authCon
 	case "api_key":
 		key, ok := auth.Credentials["key"].(string)
 		if !ok {
-			return agentErrors.New(agentErrors.CodeInvalidInput, "api_key auth requires 'key' credential").
-				WithComponent("api_caller_tool").
-				WithOperation("setAuthenticationResty")
+			return agentErrors.New(agentErrors.KindInvalidInput, "api_key auth requires 'key' credential")
 		}
 		location, _ := auth.Credentials["location"].(string)
 		name, _ := auth.Credentials["name"].(string)
@@ -450,17 +424,12 @@ func (t *APICallerTool) setAuthenticationResty(req *resty.Request, auth *authCon
 	case "oauth2":
 		token, ok := auth.Credentials["access_token"].(string)
 		if !ok {
-			return agentErrors.New(agentErrors.CodeInvalidInput, "oauth2 auth requires 'access_token' credential").
-				WithComponent("api_caller_tool").
-				WithOperation("setAuthenticationResty")
+			return agentErrors.New(agentErrors.KindInvalidInput, "oauth2 auth requires 'access_token' credential")
 		}
 		req.SetAuthToken(token)
 
 	default:
-		return agentErrors.New(agentErrors.CodeInvalidInput, "unsupported auth type").
-			WithComponent("api_caller_tool").
-			WithOperation("setAuthenticationResty").
-			WithContext("auth_type", auth.Type)
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported auth type %q", auth.Type)
 	}
 
 	return nil
@@ -505,10 +474,7 @@ func (t *APICallerTool) parseAPIInput(input interface{}) (*apiParams, error) {
 			return nil, err
 		}
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported input type").
-			WithComponent("api_caller_tool").
-			WithOperation("parseAPIInput").
-			WithContext("input_type", v)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "unsupported input type")
 	}
 
 	// Set defaults

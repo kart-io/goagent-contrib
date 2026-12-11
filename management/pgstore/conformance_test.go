@@ -54,3 +54,18 @@ func TestReconciliationConformance(t *testing.T) {
 		return s
 	})
 }
+
+func TestInsertConformance(t *testing.T) {
+	storetest.RunInsertConformance(t, func(t *testing.T) mg.Store {
+		_, s := database(t)
+		// RunInsertConformance 要求空 Store，它的行只落在这两个租户下；租户名须与上游 storetest 同步。
+		tenants := []string{"storetest-insert", "storetest-insert-other"}
+		purge := func(ctx context.Context) error {
+			_, err := s.pool.Exec(ctx, `DELETE FROM mg_outbox WHERE tenant_id = ANY($1)`, tenants)
+			return err
+		}
+		require.NoError(t, purge(t.Context()))
+		t.Cleanup(func() { require.NoError(t, purge(context.Background())) })
+		return s
+	})
+}

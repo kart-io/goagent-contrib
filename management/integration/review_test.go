@@ -4,7 +4,6 @@ import (
 	"context"
 	"github.com/google/uuid"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
@@ -94,7 +93,7 @@ func TestReviewValidateHonorsShutdownDeadline(t *testing.T) {
 	select {
 	case err := <-done:
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		require.ErrorIs(t, mg.NewWorker(f.s).Run(f.ctx), agentErrors.ErrManagementOwner)
+		require.ErrorIs(t, mg.NewWorker(f.s).Run(f.ctx), mg.ErrManagementOwner)
 	case <-time.After(200 * time.Millisecond):
 		t.Error("Shutdown超过期限仍被BeginShutdown阻塞")
 	}

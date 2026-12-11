@@ -71,22 +71,14 @@ func validatePath(config *FileToolConfig, path string) error {
 	// 检查禁止路径
 	for _, forbidden := range config.ForbiddenPaths {
 		if strings.HasPrefix(absPath, forbidden) {
-			return agentErrors.New(agentErrors.CodeToolExecution, "access to path is forbidden").
-				WithComponent("file_tool").
-				WithOperation("validatePath").
-				WithContext("path", path).
-				WithContext("forbidden_path", forbidden)
+			return agentErrors.Newf(agentErrors.KindPermissionDenied, "access to path %q is forbidden", path)
 		}
 	}
 
 	// 如果设置了 basePath，确保路径在其范围内
 	if config.BasePath != "" {
 		if !strings.HasPrefix(absPath, config.BasePath) {
-			return agentErrors.New(agentErrors.CodeToolExecution, "path must be within base path").
-				WithComponent("file_tool").
-				WithOperation("validatePath").
-				WithContext("path", path).
-				WithContext("base_path", config.BasePath)
+			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q must be within base path", path)
 		}
 	}
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/kart-io/goagent/cache"
 	agentErrors "github.com/kart-io/goagent/errors"
 )
 
@@ -26,7 +27,7 @@ func opCtx(t *testing.T) context.Context {
 func requireMiss(t *testing.T, c *Cache, key string) {
 	t.Helper()
 	v, err := c.GetBytes(opCtx(t), key)
-	require.Truef(t, errors.Is(err, agentErrors.ErrCacheMiss), "GetBytes(%s) 期望未命中，得到 value=%q err=%v", key, v, err)
+	require.Truef(t, errors.Is(err, cache.ErrCacheMiss), "GetBytes(%s) 期望未命中，得到 value=%q err=%v", key, v, err)
 }
 
 func requireValue(t *testing.T, c *Cache, key, want string) {
@@ -273,15 +274,15 @@ func TestKeyEscaping(t *testing.T) {
 	requireValue(t, c, "%7B", "pct")
 }
 
-// ttl <= 0 返回 CodeInvalidInput，不写入任何键（否则会成为永不过期的键）。
+// ttl <= 0 返回 KindInvalidInput，不写入任何键（否则会成为永不过期的键）。
 func TestInvalidTTL(t *testing.T) {
 	prefix := newPrefix(t)
 	c := openCache(t, prefix)
 	for _, ttl := range []time.Duration{0, -time.Second} {
 		err := c.SetBytes(opCtx(t), "k", []byte("v"), ttl)
-		require.Truef(t, agentErrors.IsCode(err, agentErrors.CodeInvalidInput), "SetBytes ttl=%v: %v", ttl, err)
+		require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "SetBytes ttl=%v: %v", ttl, err)
 		err = c.SetTagged(opCtx(t), "k", []byte("v"), ttl, "s")
-		require.Truef(t, agentErrors.IsCode(err, agentErrors.CodeInvalidInput), "SetTagged ttl=%v: %v", ttl, err)
+		require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "SetTagged ttl=%v: %v", ttl, err)
 	}
 	require.Empty(t, scanKeys(t, c.cfg.Client, prefix+"*"))
 }

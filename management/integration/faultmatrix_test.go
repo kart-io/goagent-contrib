@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -145,7 +144,7 @@ func recoverFaultOwner(t *testing.T, f *fixture, child *faultProcess, slot strin
 	t.Helper()
 	require.False(t, child.running)
 	document, err := f.store.Get(f.ctx, "workers", "__system", slot)
-	if errors.Is(err, agentErrors.ErrManagementNotFound) {
+	if errors.Is(err, mg.ErrManagementNotFound) {
 		return
 	}
 	require.NoError(t, err)
@@ -157,7 +156,7 @@ func recoverFaultOwner(t *testing.T, f *fixture, child *faultProcess, slot strin
 	cfg := f.cfg
 	cfg.ConfirmWorkerStopped = func(context.Context, string, int64) error {
 		if child.running {
-			return agentErrors.ErrManagementBusy
+			return mg.ErrManagementBusy
 		}
 		return nil
 	}

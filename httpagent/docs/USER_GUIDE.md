@@ -80,7 +80,7 @@ func (echoPlugin) Contribute(context.Context, *plugin.Env) (plugin.Contribution,
         })
     return plugin.Contribution{
         Tools: []interfaces.Tool{tool},
-        PreSteps: []plugin.PreStep{{Identity: "request-audit", Hook: func(ctx context.Context, _ *builder.Step) (builder.PreStepResult, error) {
+        PreSteps: []builder.HookRule[builder.PreStepHook]{{Spec: tools.HookSpec{Name: "request-audit"}, Hook: func(ctx context.Context, _ *builder.Step) (builder.PreStepResult, error) {
             if err := ctx.Err(); err != nil { return builder.PreStepResult{}, err }
             log.Print("原生Hook：模型请求前")
             return builder.PreStepResult{}, nil
@@ -103,12 +103,14 @@ func run() error {
     if err = host.Start(context.Background()); err != nil { return err }
     cfg := httpagent.Config{
         Factory: func(ctx context.Context, r httpagent.RunRequest) (httpagent.Binding, httpagent.Cleanup, error) {
-            b := builder.NewSimpleBuilder(client).WithSessionID(r.ID).
-                WithTemperature(0).WithMaxIterations(4).WithTimeout(10 * time.Minute)
-            if err := plugin.Install(ctx, b, host, plugin.Dispatch(tools.DispatchConfig{})); err != nil {
-                return httpagent.Binding{}, nil, err
-            }
-            agent, err := b.BuildContext(ctx)
+            spec, err := plugin.Compose(ctx, host, builder.Spec{
+                Client:   client,
+                Identity: builder.IdentityConfig{SessionID: r.ID},
+                Loop:     builder.LoopConfig{MaxIterations: 4, Timeout: 10 * time.Minute},
+                Model:    builder.ModelConfig{Temperature: 0, TemperatureSet: true},
+            }, plugin.Dispatch(tools.DispatchConfig{}))
+            if err != nil { return httpagent.Binding{}, nil, err }
+            agent, err := builder.Build(ctx, spec)
             if err != nil { return httpagent.Binding{}, nil, err }
             return httpagent.Native(agent.ExecuteStream), nil, nil
         },
@@ -204,7 +206,7 @@ WS连接需请求 `goagent.v1` 子协议。先发送run，收到accepted后保�
 | Config.Delivery | 同一生命周期信封的外部通知或宿主outbox接纳 |
 | Config.Report | 观察、投递、传输和清理的独立诊断 |
 
-Plugin Hook与Builder.Callback保留核心语义，不能用构建期的Callback.OnStart代替运行生命周期。Observer先于Delivery调用，错误/panic独立报告；它应及时返回并遵守context。阻塞Observer会拖延当前发布；started发布还位于Factory之前，不能把它当异步消息队列。
+Plugin Hook与core/observe保留核心语义，不能用Agent内部的observe事件代替运行生命周期。Observer先于Delivery调用，错误/panic独立报告；它应及时返回并遵守context。阻塞Observer会拖延当前发布；started发布还位于Factory之前，不能把它当异步消息队列。
 
 设置 `WEBHOOK_URL` 后，完整程序向目标发送终态POST；目标2xx表示本次成功，失败只报告，不重跑Agent。接收端可用event_id识别同一事件。默认Sender每目标只做一次应用层尝试、不跟随重定向；没有持久重投保证。设置 `Target.Events` 可显式订阅run.started。DeliveryBudget是每次生命周期发布的总预算，Observer与所有目标共享；started与终态分别开始预算。可靠通知需宿主实现DeliverySink并使用持久outbox。
 

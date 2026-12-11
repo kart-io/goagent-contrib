@@ -13,8 +13,9 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/durable/leasestore"
-	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/core/session"
 )
 
 const (
@@ -86,7 +87,7 @@ func checkScope(tx *gorm.DB, ns string) error {
 	var removed bool
 	err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM goagent_gorm_scope WHERE ns = ?)`, ns).Row().Scan(&removed)
 	if err == nil && removed {
-		err = agentErrors.ErrScopeRemoved
+		err = durable.ErrScopeRemoved
 	}
 	return err
 }
@@ -102,7 +103,7 @@ func (b *backend) AcquireLease(ctx context.Context, l leasestore.Lease, owner st
 		return false, err
 	}
 	if removed {
-		return false, agentErrors.ErrScopeRemoved
+		return false, durable.ErrScopeRemoved
 	}
 	if busy {
 		return false, nil
@@ -228,7 +229,7 @@ func (b *backend) LoadSnapshot(ctx context.Context, ns, id string) ([]byte, bool
 		return nil, false, err
 	}
 	if removed {
-		return nil, false, agentErrors.ErrScopeRemoved
+		return nil, false, durable.ErrScopeRemoved
 	}
 	return data, data != nil, nil
 }
@@ -263,7 +264,7 @@ func (b *backend) SaveSnapshots(ctx context.Context, ns string, writes []leasest
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%w：%q", agentErrors.ErrLeaseLost, w.Lease.ID)
+				return fmt.Errorf("%w：%q", durable.ErrLeaseLost, w.Lease.ID)
 			}
 			if err := tx.Exec(b.d.upsertSnapshot, ns, w.Lease.ID, w.Data).Error; err != nil {
 				return err
@@ -384,7 +385,7 @@ func (b *backend) appendBatch(tx *gorm.DB, p leasestore.EventBatch, ttl time.Dur
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("%w：会话 %q 中 %q", agentErrors.ErrLeaseLost, p.SessionID, l.ID)
+			return fmt.Errorf("%w：会话 %q 中 %q", durable.ErrLeaseLost, p.SessionID, l.ID)
 		}
 	}
 	if p.Expected == 0 {
@@ -444,7 +445,7 @@ func (b *backend) ReadEvents(ctx context.Context, id string, after int64) ([][]b
 			return nil, err
 		}
 		if !exists {
-			return nil, agentErrors.ErrSessionNotFound
+			return nil, session.ErrSessionNotFound
 		}
 	}
 	return raws, nil
@@ -473,7 +474,7 @@ func (b *backend) ForkSession(ctx context.Context, src, dst string, upTo int64) 
 		var last int64
 		err := tx.Raw(`SELECT last_seq FROM goagent_gorm_session WHERE id = ? FOR SHARE`, src).Row().Scan(&last)
 		if errors.Is(err, sql.ErrNoRows) {
-			return agentErrors.ErrSessionNotFound
+			return session.ErrSessionNotFound
 		}
 		if err != nil {
 			return err
@@ -490,7 +491,7 @@ func (b *backend) ForkSession(ctx context.Context, src, dst string, upTo int64) 
 			return err
 		}
 		if cur != 0 {
-			return agentErrors.ErrSessionExists
+			return session.ErrSessionExists
 		}
 		if err := tx.Exec(`UPDATE goagent_gorm_session SET last_seq = ? WHERE id = ?`, last, dst).Error; err != nil {
 			return err

@@ -8,7 +8,7 @@ import (
 
 	"github.com/kart-io/goagent-contrib/retrieval"
 	"github.com/kart-io/goagent/codec/json"
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
@@ -26,12 +26,11 @@ type JSONLoader struct {
 
 // JSONLoaderConfig JSON 加载器配置
 type JSONLoaderConfig struct {
-	FilePath        string
-	JSONLines       bool     // 是否为 JSON Lines 格式
-	ContentKey      string   // 内容字段的键
-	MetadataKeys    []string // 要提取为元数据的键
-	Metadata        map[string]interface{}
-	CallbackManager *core.CallbackManager
+	FilePath     string
+	JSONLines    bool     // 是否为 JSON Lines 格式
+	ContentKey   string   // 内容字段的键
+	MetadataKeys []string // 要提取为元数据的键
+	Metadata     map[string]interface{}
 }
 
 // NewJSONLoader 创建 JSON 加载器
@@ -48,7 +47,7 @@ func NewJSONLoader(config JSONLoaderConfig) *JSONLoader {
 	config.Metadata["source_type"] = "json"
 
 	return &JSONLoader{
-		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata),
 		filePath:           config.FilePath,
 		jsonLines:          config.JSONLines,
 		contentKey:         config.ContentKey,
@@ -57,25 +56,14 @@ func NewJSONLoader(config JSONLoaderConfig) *JSONLoader {
 }
 
 // Load 加载 JSON 文件
-func (l *JSONLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"loader":     "json",
-			"file_path":  l.filePath,
-			"json_lines": l.jsonLines,
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *JSONLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "json"})
+	defer func() { end(err, false) }()
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to read json file")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to read json file")
 	}
 
 	var docs []*interfaces.Document
@@ -87,19 +75,7 @@ func (l *JSONLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 	}
 
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
-	}
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_docs": len(docs),
-		}); err != nil {
-			return nil, err
-		}
 	}
 
 	return docs, nil
@@ -114,7 +90,7 @@ func (l *JSONLoader) LoadAndSplit(ctx context.Context, splitter TextSplitter) ([
 func (l *JSONLoader) loadJSON(content []byte) ([]*interfaces.Document, error) {
 	var data interface{}
 	if err := json.Unmarshal(content, &data); err != nil {
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to parse json")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to parse json")
 	}
 
 	docs := make([]*interfaces.Document, 0)
@@ -139,7 +115,7 @@ func (l *JSONLoader) loadJSON(content []byte) ([]*interfaces.Document, error) {
 		}
 
 	default:
-		return nil, errors.New(errors.CodeInternal, "unsupported json structure")
+		return nil, errors.New(errors.KindInternal, "unsupported json structure")
 	}
 
 	return docs, nil

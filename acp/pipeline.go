@@ -23,21 +23,21 @@ const (
 var endTurnTimeout = 5 * time.Second
 
 // Pipeline 返回已装好工具调用通知与审批的管线，交给宿主的 tools.Dispatcher。宿主追加返回 PreAsk 的
-// PreHook 来要求审批，也可追加 Guards、Around、Post，但不应替换第 0 项与 Approver。
+// PreRule 来要求审批，也可追加 Guards、Around、Post，但不应替换已有的 acp 规则与 Approver。
 func (s *Session) Pipeline() *tools.Pipeline { return s.pipeline }
 
 func (s *Session) newPipeline() *tools.Pipeline {
 	return &tools.Pipeline{
-		Pre:      []tools.PreHook{s.announce},
+		Pre:      []tools.PreRule{{Spec: tools.HookSpec{Name: "acp.announce"}, Hook: s.announce}},
 		Approver: tools.ApproverFunc(s.approve),
 		Around:   []tools.Around{s.running},
-		Post:     []tools.PostHook{s.finished},
+		Post:     []tools.PostRule{{Spec: tools.HookSpec{Name: "acp.finished"}, Hook: s.finished}},
 	}
 }
 
 func (s *Session) check(call *tools.Call) error {
 	if call.SessionID != s.id {
-		return fmt.Errorf("acp: 工具调用属于会话 %q 而不是 ACP 会话 %q，构建 Agent 时须 WithSessionID(s.ID())", call.SessionID, s.id)
+		return fmt.Errorf("acp: 工具调用属于会话 %q 而不是 ACP 会话 %q，构建 Agent 时须设 Spec.Identity.SessionID = s.ID()", call.SessionID, s.id)
 	}
 	return nil
 }

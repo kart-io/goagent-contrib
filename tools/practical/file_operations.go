@@ -151,9 +151,7 @@ func (t *FileOperationsTool) Execute(ctx context.Context, input *interfaces.Tool
 	// 解析操作参数
 	params, err := t.parseFileInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("file_operations_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// 根据操作委托给相应的专门工具
@@ -169,10 +167,7 @@ func (t *FileOperationsTool) Execute(ctx context.Context, input *interfaces.Tool
 	case "watch":
 		return t.watchTool.Execute(ctx, input)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("file_operations_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 }
 
@@ -212,11 +207,6 @@ func (t *FileOperationsTool) Batch(ctx context.Context, inputs []*interfaces.Too
 // Pipe 实现 Runnable 接口
 func (t *FileOperationsTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
 	return nil
-}
-
-// WithCallbacks 实现 Runnable 接口
-func (t *FileOperationsTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
 }
 
 // WithConfig 实现 Runnable 接口

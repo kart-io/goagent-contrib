@@ -45,23 +45,17 @@ func sanitizeQuery(query string) error {
 
 	// Check for multiple statements (basic check)
 	if strings.Contains(query, ";") && !strings.HasSuffix(query, ";") {
-		return agentErrors.New(agentErrors.CodeInvalidInput, "multiple SQL statements not allowed").
-			WithComponent("database_query_tool").
-			WithOperation("sanitizeQuery")
+		return agentErrors.New(agentErrors.KindInvalidInput, "multiple SQL statements not allowed")
 	}
 
 	// Check for comment injection attempts
 	if strings.Contains(query, "--") || strings.Contains(query, "/*") {
-		return agentErrors.New(agentErrors.CodeInvalidInput, "SQL comments not allowed for security").
-			WithComponent("database_query_tool").
-			WithOperation("sanitizeQuery")
+		return agentErrors.New(agentErrors.KindInvalidInput, "SQL comments not allowed for security")
 	}
 
 	// Check for UNION-based injection
 	if strings.Contains(upperQuery, " UNION ") || strings.Contains(upperQuery, " UNION ALL ") {
-		return agentErrors.New(agentErrors.CodeInvalidInput, "UNION statements not allowed for security").
-			WithComponent("database_query_tool").
-			WithOperation("sanitizeQuery")
+		return agentErrors.New(agentErrors.KindInvalidInput, "UNION statements not allowed for security")
 	}
 
 	// Check for obvious boolean-based injection patterns
@@ -79,9 +73,7 @@ func sanitizeQuery(query string) error {
 	}
 	for _, pattern := range dangerousPatterns {
 		if strings.Contains(upperQuery, pattern) {
-			return agentErrors.New(agentErrors.CodeInvalidInput, "suspicious boolean expression detected").
-				WithComponent("database_query_tool").
-				WithOperation("sanitizeQuery")
+			return agentErrors.New(agentErrors.KindInvalidInput, "suspicious boolean expression detected")
 		}
 	}
 
@@ -193,19 +185,13 @@ func (t *DatabaseQueryTool) ArgsSchema() string {
 func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseDBInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("database_query_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// Get or create connection
 	db, err := t.getConnection(params.Connection)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeToolExecution, "connection error").
-			WithComponent("database_query_tool").
-			WithOperation("execute").
-			WithContext("driver", params.Connection.Driver).
-			WithContext("connection_id", params.Connection.ConnectionID)
+		return nil, agentErrors.Wrapf(err, agentErrors.KindInternal, "connection error (driver %q, connection_id %q)", params.Connection.Driver, params.Connection.ConnectionID)
 	}
 
 	// Create context with timeout
@@ -224,10 +210,7 @@ func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolI
 	case "transaction":
 		result, err = t.executeTransaction(queryCtx, db, params)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("database_query_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 
 	executionTime := time.Since(startTime).Milliseconds()
@@ -286,10 +269,6 @@ func (t *DatabaseQueryTool) Batch(ctx context.Context, inputs []*interfaces.Tool
 
 func (t *DatabaseQueryTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
 	return nil
-}
-
-func (t *DatabaseQueryTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
 }
 
 func (t *DatabaseQueryTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
@@ -363,10 +342,7 @@ func (t *DatabaseQueryTool) executeQuery(ctx context.Context, db *sql.DB, params
 	if !strings.HasPrefix(strings.ToUpper(query), "SELECT") &&
 		!strings.HasPrefix(strings.ToUpper(query), "SHOW") &&
 		!strings.HasPrefix(strings.ToUpper(query), "DESCRIBE") {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "query operation only supports SELECT/SHOW/DESCRIBE statements").
-			WithComponent("database_query_tool").
-			WithOperation("executeQuery").
-			WithContext("query", query)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "query operation only supports SELECT/SHOW/DESCRIBE statements")
 	}
 
 	// Perform security sanitization
@@ -439,10 +415,7 @@ func (t *DatabaseQueryTool) executeStatement(ctx context.Context, db *sql.DB, pa
 	// Validate query is not SELECT
 	query := strings.TrimSpace(params.Query)
 	if strings.HasPrefix(strings.ToUpper(query), "SELECT") {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "execute operation does not support SELECT statements").
-			WithComponent("database_query_tool").
-			WithOperation("executeStatement").
-			WithContext("query", query)
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "execute operation does not support SELECT statements")
 	}
 
 	// Perform security sanitization
@@ -469,18 +442,13 @@ func (t *DatabaseQueryTool) executeStatement(ctx context.Context, db *sql.DB, pa
 // executeTransaction executes multiple queries in a transaction
 func (t *DatabaseQueryTool) executeTransaction(ctx context.Context, db *sql.DB, params *dbParams) (interface{}, error) {
 	if len(params.Transaction) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "transaction requires at least one query").
-			WithComponent("database_query_tool").
-			WithOperation("executeTransaction")
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "transaction requires at least one query")
 	}
 
 	// Validate all queries before starting transaction
 	for i, query := range params.Transaction {
 		if err := sanitizeQuery(query.Query); err != nil {
-			return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid query in transaction").
-				WithComponent("database_query_tool").
-				WithOperation("executeTransaction").
-				WithContext("step", i)
+			return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid query in transaction step %d: %v", i, err)
 		}
 	}
 
@@ -581,30 +549,21 @@ func (t *DatabaseQueryTool) parseDBInput(input interface{}) (*dbParams, error) {
 
 	// Validate required fields
 	if params.Connection.Driver == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "database driver is required").
-			WithComponent("database_query_tool").
-			WithOperation("parseDBInput")
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "database driver is required")
 	}
 	if params.Connection.DSN == "" && params.Connection.ConnectionID == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "either DSN or connection_id is required").
-			WithComponent("database_query_tool").
-			WithOperation("parseDBInput")
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "either DSN or connection_id is required")
 	}
 
 	// Validate operation-specific requirements
 	switch params.Operation {
 	case "query", "execute":
 		if params.Query == "" {
-			return nil, agentErrors.New(agentErrors.CodeInvalidInput, "query is required for operation").
-				WithComponent("database_query_tool").
-				WithOperation("parseDBInput").
-				WithContext("operation", params.Operation)
+			return nil, agentErrors.New(agentErrors.KindInvalidInput, "query is required for operation")
 		}
 	case "transaction":
 		if len(params.Transaction) == 0 {
-			return nil, agentErrors.New(agentErrors.CodeInvalidInput, "transaction queries are required").
-				WithComponent("database_query_tool").
-				WithOperation("parseDBInput")
+			return nil, agentErrors.New(agentErrors.KindInvalidInput, "transaction queries are required")
 		}
 	}
 
@@ -615,10 +574,7 @@ func (t *DatabaseQueryTool) parseDBInput(input interface{}) (*dbParams, error) {
 func (t *DatabaseQueryTool) Close() error {
 	for id, db := range t.connections {
 		if err := db.Close(); err != nil {
-			return agentErrors.Wrap(err, agentErrors.CodeToolExecution, "failed to close connection").
-				WithComponent("database_query_tool").
-				WithOperation("close").
-				WithContext("connection_id", id)
+			return agentErrors.Wrapf(err, agentErrors.KindInternal, "failed to close connection %q", id)
 		}
 	}
 	t.connections = make(map[string]*sql.DB)

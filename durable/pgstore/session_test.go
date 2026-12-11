@@ -14,7 +14,6 @@ import (
 	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/session"
 	"github.com/kart-io/goagent/core/session/sessiontest"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/llm"
 	"github.com/kart-io/goagent/tools"
@@ -67,9 +66,9 @@ func TestSessionSnapshotRequiresLock(t *testing.T) {
 	snap, err := session.NewEvent(shared.SessionEventBoundarySnapshot, session.BoundaryData{ID: "op", Snapshot: []byte(`{}`)})
 	require.NoError(t, err)
 	_, err = s.Append(ctx, "s", 0, msg, snap)
-	require.ErrorIs(t, err, agentErrors.ErrLeaseLost)
+	require.ErrorIs(t, err, durable.ErrLeaseLost)
 	_, err = s.Read(ctx, "s", 0)
-	require.ErrorIs(t, err, agentErrors.ErrSessionNotFound)
+	require.ErrorIs(t, err, session.ErrSessionNotFound)
 
 	unlock, err := s.Lock(ctx, "s", session.DurableLockName("op"))
 	require.NoError(t, err)
@@ -124,8 +123,13 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 		require.NoError(t, reg.Register(tool))
 		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{})
 		require.NoError(t, err)
-		agent, err := builder.NewSimpleBuilder(model).WithSessionID("s").WithSessionLog(store).WithDurableScope("pg").
-			WithTools(d.Tools()...).WithMaxIterations(4).Build()
+		agent, err := builder.Build(ctx, builder.Spec{
+			Client:   model,
+			Tools:    d.Tools(),
+			Identity: builder.IdentityConfig{SessionID: "s", DurableScope: "pg"},
+			Loop:     builder.LoopConfig{MaxIterations: 4},
+			Context:  builder.ContextConfig{SessionLog: store},
+		})
 		require.NoError(t, err)
 		ctx = durable.WithJournal(durable.WithExecutionKey(ctx, "run-1"), session.DurableStore(store, "s"))
 		out, err := agent.AsRunnable().Invoke(ctx, "查")

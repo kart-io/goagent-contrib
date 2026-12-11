@@ -72,9 +72,7 @@ func (t *FileWatchTool) ArgsSchema() string {
 func (t *FileWatchTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseInput(input.Args)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeInvalidInput, "invalid input").
-			WithComponent("file_watch_tool").
-			WithOperation("execute")
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid input: %v", err)
 	}
 
 	// 验证路径安全性
@@ -94,10 +92,7 @@ func (t *FileWatchTool) Execute(ctx context.Context, input *interfaces.ToolInput
 	case "watch":
 		result, err = t.watchFile(ctx, params)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unsupported operation").
-			WithComponent("file_watch_tool").
-			WithOperation("execute").
-			WithContext("operation", params.Operation)
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported operation %q", params.Operation)
 	}
 
 	if err != nil {
@@ -145,11 +140,6 @@ func (t *FileWatchTool) Batch(ctx context.Context, inputs []*interfaces.ToolInpu
 // Pipe 实现 Runnable 接口
 func (t *FileWatchTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
 	return nil
-}
-
-// WithCallbacks 实现 Runnable 接口
-func (t *FileWatchTool) WithCallbacks(callbacks ...agentcore.Callback) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
 }
 
 // WithConfig 实现 Runnable 接口

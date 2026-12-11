@@ -183,11 +183,11 @@ func (b *backend) newInstance(t *testing.T, owner string) *instance {
 // ask 以新的会话日志、同一会话 ID 跑一轮：请求只取决于输入与共享的记忆，两个实例的同一问题得到同一个缓存键。
 func (in *instance) ask(t *testing.T, chat *mocks.ScriptedClient, ns []string, input string) {
 	t.Helper()
-	a, err := builder.NewSimpleBuilder(cachedClient{chat}).
-		WithSessionLog(session.NewMemoryStore()).
-		WithLongTermMemory(in.mem).
-		WithModelCache(in.mc).
-		Build()
+	a, err := builder.Build(context.Background(), builder.Spec{
+		Client:  cachedClient{chat},
+		Model:   builder.ModelConfig{ModelCache: &in.mc},
+		Context: builder.ContextConfig{SessionLog: session.NewMemoryStore(), LongTermMemory: in.mem},
+	})
 	require.NoError(t, err)
 	ctx := tools.WithSessionID(memory.WithNamespace(context.Background(), ns...), "s1")
 	_, err = a.AsRunnable().Invoke(ctx, input)

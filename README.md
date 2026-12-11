@@ -48,7 +48,11 @@ index, err := pgvector.New(ctx, pgvector.Config{Pool: pool})                    
 
 mc := builder.ModelCache{Cache: rc, TTL: time.Minute, TagKey: tagKey, Erase: builder.EraseRequired} // 所有实例同一个 TagKey（≥32 字节）
 mem, err := memory.New(memory.Config{Durable: store, Index: index, Embedder: embedder, OnErase: mc.Eraser()})
-agent, err := builder.NewSimpleBuilder(client).WithSessionLog(sessions).WithLongTermMemory(mem).WithModelCache(mc).Build()
+agent, err := builder.Build(ctx, builder.Spec{
+	Client:  client,
+	Model:   builder.ModelConfig{ModelCache: &mc},
+	Context: builder.ContextConfig{SessionLog: sessions, LongTermMemory: mem},
+})
 ```
 
 - **Redis 要求**：Redis 7 及以上；连接主节点（不能读从节点，`New` 会拒绝）；`maxmemory-policy` 建议 `noeviction`，否则 `New` 记录告警，被淘汰的标签集合会让部分条目只能等 TTL 回收。不支持 Ring 客户端。配置 `WaitReplicas` 时，令牌已删除后的重试会临时写入一个键，`noeviction` 且内存已满时返回 OOM 错误，释放内存后重试即可。

@@ -5,7 +5,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
 	"github.com/kart-io/goagent/interfaces"
 )
 
@@ -19,11 +18,10 @@ type CharacterTextSplitter struct {
 
 // CharacterTextSplitterConfig 字符分割器配置
 type CharacterTextSplitterConfig struct {
-	Separator       string
-	ChunkSize       int
-	ChunkOverlap    int
-	KeepSeparator   bool
-	CallbackManager *core.CallbackManager
+	Separator     string
+	ChunkSize     int
+	ChunkOverlap  int
+	KeepSeparator bool
 }
 
 // NewCharacterTextSplitter 创建字符分割器
@@ -33,11 +31,10 @@ func NewCharacterTextSplitter(config CharacterTextSplitterConfig) *CharacterText
 	}
 
 	baseConfig := BaseTextSplitterConfig{
-		ChunkSize:       config.ChunkSize,
-		ChunkOverlap:    config.ChunkOverlap,
-		KeepSeparator:   config.KeepSeparator,
-		CallbackManager: config.CallbackManager,
-		LengthFunction:  utf8.RuneCountInString,
+		ChunkSize:      config.ChunkSize,
+		ChunkOverlap:   config.ChunkOverlap,
+		KeepSeparator:  config.KeepSeparator,
+		LengthFunction: utf8.RuneCountInString,
 	}
 
 	return &CharacterTextSplitter{
@@ -104,11 +101,10 @@ type RecursiveCharacterTextSplitter struct {
 
 // RecursiveCharacterTextSplitterConfig 递归分割器配置
 type RecursiveCharacterTextSplitterConfig struct {
-	Separators      []string
-	ChunkSize       int
-	ChunkOverlap    int
-	KeepSeparator   bool
-	CallbackManager *core.CallbackManager
+	Separators    []string
+	ChunkSize     int
+	ChunkOverlap  int
+	KeepSeparator bool
 }
 
 // NewRecursiveCharacterTextSplitter 创建递归分割器
@@ -129,11 +125,10 @@ func NewRecursiveCharacterTextSplitter(config RecursiveCharacterTextSplitterConf
 	}
 
 	baseConfig := BaseTextSplitterConfig{
-		ChunkSize:       config.ChunkSize,
-		ChunkOverlap:    config.ChunkOverlap,
-		KeepSeparator:   config.KeepSeparator,
-		CallbackManager: config.CallbackManager,
-		LengthFunction:  utf8.RuneCountInString,
+		ChunkSize:      config.ChunkSize,
+		ChunkOverlap:   config.ChunkOverlap,
+		KeepSeparator:  config.KeepSeparator,
+		LengthFunction: utf8.RuneCountInString,
 	}
 
 	return &RecursiveCharacterTextSplitter{

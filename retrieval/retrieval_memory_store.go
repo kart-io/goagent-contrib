@@ -94,20 +94,13 @@ func (m *MemoryVectorStore) Add(ctx context.Context, docs []*interfaces.Document
 
 		generatedVectors, err := m.embedder.EmbedBatch(ctx, texts)
 		if err != nil {
-			return agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to generate vectors").
-				WithComponent("memory_store").
-				WithOperation("add_documents").
-				WithContext("num_docs", len(docs))
+			return agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to generate vectors")
 		}
 		vectors = generatedVectors
 	}
 
 	if len(docs) != len(vectors) {
-		return agentErrors.New(agentErrors.CodeVectorDimMismatch, "documents and vectors count mismatch").
-			WithComponent("memory_store").
-			WithOperation("add_documents").
-			WithContext("num_docs", len(docs)).
-			WithContext("num_vectors", len(vectors))
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "documents and vectors count mismatch: %d documents, %d vectors", len(docs), len(vectors))
 	}
 
 	// 存储文档和向量
@@ -136,10 +129,7 @@ func (m *MemoryVectorStore) Search(ctx context.Context, query string, topK int) 
 	// 生成查询向量
 	queryVector, err := m.embedder.Embed(ctx, query)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to embed query").
-			WithComponent("memory_store").
-			WithOperation("search").
-			WithContext("query", query)
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to embed query")
 	}
 
 	return m.SearchByVector(ctx, queryVector, topK)
@@ -150,9 +140,7 @@ func (m *MemoryVectorStore) Search(ctx context.Context, query string, topK int) 
 func (m *MemoryVectorStore) Retrieve(ctx context.Context, req interfaces.RetrievalRequest) ([]*interfaces.Document, error) {
 	queryVector, err := m.embedder.Embed(ctx, req.Query)
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to embed query").
-			WithComponent("memory_store").
-			WithOperation("retrieve")
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to embed query")
 	}
 	topK := req.TopK
 	if topK <= 0 {
@@ -264,26 +252,18 @@ func (m *MemoryVectorStore) Update(ctx context.Context, docs []*interfaces.Docum
 
 	for _, doc := range docs {
 		if doc.ID == "" {
-			return agentErrors.New(agentErrors.CodeInvalidInput, "document ID is required for update").
-				WithComponent("memory_store").
-				WithOperation("update_documents")
+			return agentErrors.New(agentErrors.KindInvalidInput, "document ID is required for update")
 		}
 
 		// 检查文档是否存在
 		if _, exists := m.documents[doc.ID]; !exists {
-			return agentErrors.New(agentErrors.CodeDocumentNotFound, "document not found").
-				WithComponent("memory_store").
-				WithOperation("update_documents").
-				WithContext("document_id", doc.ID)
+			return agentErrors.New(agentErrors.KindNotFound, "document not found")
 		}
 
 		// 重新生成向量
 		vector, err := m.embedder.Embed(ctx, doc.PageContent)
 		if err != nil {
-			return agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to generate vector for document").
-				WithComponent("memory_store").
-				WithOperation("update_documents").
-				WithContext("document_id", doc.ID)
+			return agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to generate vector for document")
 		}
 
 		// 更新文档和向量
@@ -304,10 +284,7 @@ func (m *MemoryVectorStore) Get(ctx context.Context, id string) (*interfaces.Doc
 
 	docWithVec, exists := m.documents[id]
 	if !exists {
-		return nil, agentErrors.New(agentErrors.CodeDocumentNotFound, "document not found").
-			WithComponent("memory_store").
-			WithOperation("get_document").
-			WithContext("document_id", id)
+		return nil, agentErrors.New(agentErrors.KindNotFound, "document not found")
 	}
 
 	return docWithVec.Document.Clone(), nil
@@ -320,10 +297,7 @@ func (m *MemoryVectorStore) GetVector(ctx context.Context, id string) ([]float32
 
 	vector, exists := m.vectors[id]
 	if !exists {
-		return nil, agentErrors.New(agentErrors.CodeDocumentNotFound, "vector for document not found").
-			WithComponent("memory_store").
-			WithOperation("get_vector").
-			WithContext("document_id", id)
+		return nil, agentErrors.New(agentErrors.KindNotFound, "vector for document not found")
 	}
 
 	// 返回副本

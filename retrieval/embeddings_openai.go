@@ -38,9 +38,7 @@ func NewOpenAIEmbedder(config OpenAIEmbedderConfig) (*OpenAIEmbedder, error) {
 		config.APIKey = os.Getenv("OPENAI_API_KEY")
 	}
 	if config.APIKey == "" {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "API key is required").
-			WithComponent("openai_embedder").
-			WithOperation("create")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "API key is required")
 	}
 
 	if config.Model == "" {
@@ -102,16 +100,11 @@ func (e *OpenAIEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 		Model: e.model,
 	})
 	if err != nil {
-		return nil, agentErrors.Wrap(err, agentErrors.CodeRetrievalEmbedding, "failed to create embeddings").
-			WithComponent("openai_embedder").
-			WithOperation("embed").
-			WithContext("num_texts", len(texts))
+		return nil, agentErrors.Wrap(err, agentErrors.KindOf(err), "failed to create embeddings")
 	}
 
 	if len(resp.Data) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "no embeddings returned").
-			WithComponent("openai_embedder").
-			WithOperation("embed")
+		return nil, agentErrors.New(agentErrors.KindInternal, "no embeddings returned")
 	}
 
 	// 按索引排序结果（OpenAI API 可能返回乱序）
@@ -132,9 +125,7 @@ func (e *OpenAIEmbedder) Embed(ctx context.Context, query string) ([]float32, er
 		return nil, err
 	}
 	if len(vectors) == 0 {
-		return nil, agentErrors.New(agentErrors.CodeInternal, "no embeddings returned").
-			WithComponent("openai_embedder").
-			WithOperation("embed_query")
+		return nil, agentErrors.New(agentErrors.KindInternal, "no embeddings returned")
 	}
 	return vectors[0], nil
 }

@@ -1,11 +1,9 @@
 package document
 
 import (
-	"context"
 	"strings"
 
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
 	"github.com/kart-io/goagent/interfaces"
 )
 
@@ -30,20 +28,18 @@ type TextSplitter interface {
 //
 // 提供通用的分割逻辑
 type BaseTextSplitter struct {
-	chunkSize       int
-	chunkOverlap    int
-	lengthFunction  func(string) int
-	keepSeparator   bool
-	callbackManager *core.CallbackManager
+	chunkSize      int
+	chunkOverlap   int
+	lengthFunction func(string) int
+	keepSeparator  bool
 }
 
 // BaseTextSplitterConfig 基础分割器配置
 type BaseTextSplitterConfig struct {
-	ChunkSize       int
-	ChunkOverlap    int
-	LengthFunction  func(string) int
-	KeepSeparator   bool
-	CallbackManager *core.CallbackManager
+	ChunkSize      int
+	ChunkOverlap   int
+	LengthFunction func(string) int
+	KeepSeparator  bool
 }
 
 // NewBaseTextSplitter 创建基础分割器
@@ -61,11 +57,10 @@ func NewBaseTextSplitter(config BaseTextSplitterConfig) *BaseTextSplitter {
 	}
 
 	return &BaseTextSplitter{
-		chunkSize:       config.ChunkSize,
-		chunkOverlap:    config.ChunkOverlap,
-		lengthFunction:  config.LengthFunction,
-		keepSeparator:   config.KeepSeparator,
-		callbackManager: config.CallbackManager,
+		chunkSize:      config.ChunkSize,
+		chunkOverlap:   config.ChunkOverlap,
+		lengthFunction: config.LengthFunction,
+		keepSeparator:  config.KeepSeparator,
 	}
 }
 
@@ -166,24 +161,4 @@ func (s *BaseTextSplitter) joinDocs(docs []string, separator string) string {
 func (s *BaseTextSplitter) SplitText(text string) ([]string, error) {
 	// 默认实现:不分割
 	return []string{text}, nil
-}
-
-// TriggerCallbacks 触发回调
-func (s *BaseTextSplitter) TriggerCallbacks(ctx context.Context, event string, data interface{}) error {
-	if s.callbackManager == nil {
-		return nil
-	}
-
-	switch event {
-	case "start":
-		return s.callbackManager.OnStart(ctx, data)
-	case "end":
-		return s.callbackManager.OnEnd(ctx, data)
-	case "error":
-		if err, ok := data.(error); ok {
-			return s.callbackManager.OnError(ctx, err)
-		}
-	}
-
-	return nil
 }

@@ -74,10 +74,7 @@ func (k *KeywordRetriever) GetRelevantDocuments(ctx context.Context, query strin
 	case AlgorithmTFIDF:
 		scores = k.calculateTFIDFScores(query)
 	default:
-		return nil, agentErrors.New(agentErrors.CodeInvalidInput, "unknown algorithm").
-			WithComponent("keyword_retriever").
-			WithOperation("get_relevant_documents").
-			WithContext("algorithm", string(k.Algorithm))
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unknown algorithm %q", k.Algorithm)
 	}
 
 	// 创建结果文档

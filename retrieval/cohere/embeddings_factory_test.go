@@ -148,3 +148,27 @@ func TestCohereEmbedder_Embed_ErrorResponse(t *testing.T) {
 	assert.Nil(t, result)
 	assert.Contains(t, err.Error(), "invalid request")
 }
+
+// 非 200 响应的错误消息带 HTTP 状态码；无结构化消息时不回显响应体。
+func TestCohereEmbedder_ErrorStatusInMessage(t *testing.T) {
+	tests := []struct {
+		name, body, want string
+	}{
+		{"带消息", `{"message": "invalid request"}`, "Cohere API error (status 429): invalid request"},
+		{"无消息", `upstream-secret-body`, "Cohere API error (status 429)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			embedder, err := NewCohereEmbedder(CohereEmbedderConfig{APIKey: "k", BaseURL: server.URL})
+			require.NoError(t, err)
+			_, err = embedder.EmbedBatch(context.Background(), []string{"x"})
+			require.Error(t, err)
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
+}

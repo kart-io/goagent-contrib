@@ -527,3 +527,27 @@ func TestNewEmbedder_SubpackageProviderNotImported(t *testing.T) {
 		assert.Contains(t, err.Error(), pkg)
 	}
 }
+
+// 非 200 响应的错误消息带 HTTP 状态码；无结构化消息时不回显响应体。
+func TestHuggingFaceEmbedder_ErrorStatusInMessage(t *testing.T) {
+	tests := []struct {
+		name, body, want string
+	}{
+		{"带消息", `{"error": "model loading"}`, "Hugging Face API error (status 503): model loading"},
+		{"无消息", `upstream-secret-body`, "Hugging Face API error (status 503)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			embedder, err := NewHuggingFaceEmbedder(HuggingFaceEmbedderConfig{APIKey: "k", Endpoint: server.URL})
+			require.NoError(t, err)
+			_, err = embedder.EmbedBatch(context.Background(), []string{"x"})
+			require.Error(t, err)
+			assert.Equal(t, tt.want, err.Error())
+		})
+	}
+}

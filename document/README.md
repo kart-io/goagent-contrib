@@ -21,7 +21,7 @@ Document Loaders 和 Splitters 系统提供了强大的文档处理能力:
 - **多格式支持**: 文本、Markdown、JSON、Web 页面
 - **智能分割**: 字符、Token、递归、Markdown、代码等多种分割策略
 - **元数据保留**: 自动保留和扩展文档元数据
-- **Callback 集成**: 完整的回调系统支持监控和调试
+- **观察事件**: 加载器通过 `core/observe` 发出只读生命周期事件
 - **高性能**: 优化的分割算法,支持大规模文档处理
 
 ## Document Loaders
@@ -517,18 +517,17 @@ func (l *CachedLoader) Load(ctx context.Context) ([]*retrieval.Document, error) 
 
 ### 4. 监控和调试
 
+加载器的 `Load` 与 `LoadAndSplit` 通过 `core/observe` 发出 `document_loader_start`、`document_loader_end` 或 `document_loader_error` 事件。`Path` 为加载器名称（如 `text`、`load_and_split/text`），事件不携带文件路径或 URL；分割器不发事件。
+
 ```go
-// 使用 Callbacks 监控性能
-import "github.com/kart-io/goagent/core"
+import "github.com/kart-io/goagent/core/observe"
 
-callbacks := core.NewCallbackManager(
-    core.NewStdoutCallback(true), // 彩色输出
-)
+ctx = observe.WithObserver(ctx, observe.ObserverFunc(func(ctx context.Context, e observe.Event) {
+    log.Printf("%s %s %s", e.Type, e.Path, e.Duration)
+}))
 
-loader := document.NewTextLoader(document.TextLoaderConfig{
-    FilePath:        "large-file.txt",
-    CallbackManager: callbacks,
-})
+loader := document.NewTextLoader(document.TextLoaderConfig{FilePath: "large-file.txt"})
+docs, err := loader.Load(ctx)
 ```
 
 ## 示例
@@ -556,5 +555,5 @@ go test -bench=. -benchmem ./document/...
 ## 相关文档
 
 - [Retrieval 系统](../retrieval/README.md)
-- [Callback 系统](https://github.com/kart-io/goagent/blob/master/core/README.md)
+- [观察事件](https://github.com/kart-io/goagent/blob/master/core/observe/README.md)
 - [Vector Stores](../retrieval/README.md)

@@ -3,8 +3,6 @@ package document
 import (
 	"strings"
 	"unicode/utf8"
-
-	"github.com/kart-io/goagent/core"
 )
 
 // TokenTextSplitter Token 分割器
@@ -17,10 +15,9 @@ type TokenTextSplitter struct {
 
 // TokenTextSplitterConfig Token 分割器配置
 type TokenTextSplitterConfig struct {
-	Encoding        string // 编码方式(保留用于扩展)
-	ChunkSize       int
-	ChunkOverlap    int
-	CallbackManager *core.CallbackManager
+	Encoding     string // 编码方式(保留用于扩展)
+	ChunkSize    int
+	ChunkOverlap int
 }
 
 // NewTokenTextSplitter 创建 Token 分割器
@@ -30,9 +27,8 @@ func NewTokenTextSplitter(config TokenTextSplitterConfig) *TokenTextSplitter {
 	}
 
 	baseConfig := BaseTextSplitterConfig{
-		ChunkSize:       config.ChunkSize,
-		ChunkOverlap:    config.ChunkOverlap,
-		CallbackManager: config.CallbackManager,
+		ChunkSize:    config.ChunkSize,
+		ChunkOverlap: config.ChunkOverlap,
 		// 使用简单的 token 计数(按空格分词)
 		LengthFunction: func(s string) int {
 			return len(strings.Fields(s))
@@ -106,7 +102,6 @@ type MarkdownTextSplitterConfig struct {
 	HeadersToSplitOn []string // 要分割的标题级别,如 []string{"#", "##", "###"}
 	ChunkSize        int
 	ChunkOverlap     int
-	CallbackManager  *core.CallbackManager
 }
 
 // NewMarkdownTextSplitter 创建 Markdown 分割器
@@ -116,11 +111,10 @@ func NewMarkdownTextSplitter(config MarkdownTextSplitterConfig) *MarkdownTextSpl
 	}
 
 	baseConfig := BaseTextSplitterConfig{
-		ChunkSize:       config.ChunkSize,
-		ChunkOverlap:    config.ChunkOverlap,
-		CallbackManager: config.CallbackManager,
-		LengthFunction:  utf8.RuneCountInString,
-		KeepSeparator:   true,
+		ChunkSize:      config.ChunkSize,
+		ChunkOverlap:   config.ChunkOverlap,
+		LengthFunction: utf8.RuneCountInString,
+		KeepSeparator:  true,
 	}
 
 	return &MarkdownTextSplitter{
@@ -171,9 +165,8 @@ func (s *MarkdownTextSplitter) SplitText(text string) ([]string, error) {
 		if s.lengthFunction(chunk) > s.chunkSize {
 			// 使用递归分割器进一步分割
 			subSplitter := NewRecursiveCharacterTextSplitter(RecursiveCharacterTextSplitterConfig{
-				ChunkSize:       s.chunkSize,
-				ChunkOverlap:    s.chunkOverlap,
-				CallbackManager: s.callbackManager,
+				ChunkSize:    s.chunkSize,
+				ChunkOverlap: s.chunkOverlap,
 			})
 			subChunks, _ := subSplitter.SplitText(chunk)
 			finalChunks = append(finalChunks, subChunks...)

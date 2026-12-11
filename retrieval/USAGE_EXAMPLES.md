@@ -386,16 +386,13 @@ type RAGRetrieverConfig struct {
 ```go
 result, err := store.Search(ctx, query, 5)
 if err != nil {
-    // Check error type
-    if agentErr, ok := err.(*errors.AgentError); ok {
-        switch agentErr.Code {
-        case errors.CodeRetrievalSearch:
-            // Handle search error
-        case errors.CodeRetrievalEmbedding:
-            // Handle embedding error
-        case errors.CodeInvalidConfig:
-            // Handle config error
-        }
+    switch errors.KindOf(err) {
+    case errors.KindInvalidInput:
+        // Bad query or vector dimension mismatch
+    case errors.KindInvalidConfig:
+        // Missing or invalid configuration
+    case errors.KindInternal:
+        // Embedding or search backend failure
     }
 }
 ```

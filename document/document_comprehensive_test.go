@@ -2,7 +2,6 @@ package document
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1071,31 +1070,6 @@ struct MyStruct {
 	chunks, err := splitter.SplitText(code)
 	require.NoError(t, err)
 	assert.Greater(t, len(chunks), 0)
-}
-
-// ============================================================================
-// Callback Tests
-// ============================================================================
-
-func TestBaseTextSplitter_TriggerCallbacks_NoManager(t *testing.T) {
-	splitter := NewCharacterTextSplitter(CharacterTextSplitterConfig{
-		ChunkSize: 50,
-	})
-
-	// Should not panic when callback manager is nil
-	ctx := context.Background()
-	err := splitter.TriggerCallbacks(ctx, "start", nil)
-	assert.NoError(t, err)
-
-	err = splitter.TriggerCallbacks(ctx, "end", nil)
-	assert.NoError(t, err)
-
-	err = splitter.TriggerCallbacks(ctx, "error", errors.New("test"))
-	assert.NoError(t, err)
-
-	// Unknown event type
-	err = splitter.TriggerCallbacks(ctx, "unknown", nil)
-	assert.NoError(t, err)
 }
 
 // ============================================================================

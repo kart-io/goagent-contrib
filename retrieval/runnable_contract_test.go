@@ -66,11 +66,9 @@ func TestConcreteRetrieverRunnableContract(t *testing.T) {
 			batch, err := r.Batch(ctx, []string{"refund", "refund"})
 			require.NoError(t, err)
 			require.Equal(t, [][]*interfaces.Document{want, want}, batch)
-			for _, clone := range []core.Runnable[string, []*interfaces.Document]{r.WithCallbacks(&core.BaseCallback{}), r.WithConfig(core.RunnableConfig{MaxConcurrency: 1})} {
-				got, err = clone.Invoke(ctx, "refund")
-				require.NoError(t, err)
-				require.Equal(t, want, got)
-			}
+			got, err = r.WithConfig(core.RunnableConfig{MaxConcurrency: 1}).Invoke(ctx, "refund")
+			require.NoError(t, err)
+			require.Equal(t, want, got)
 			pipe := r.Pipe(core.NewRunnableFunc(func(_ context.Context, docs []*interfaces.Document) (any, error) { return docs[0].ID, nil }))
 			value, err := pipe.Invoke(ctx, "refund")
 			require.NoError(t, err)
@@ -78,13 +76,6 @@ func TestConcreteRetrieverRunnableContract(t *testing.T) {
 		})
 	}
 }
-
-type failingEndCallback struct {
-	core.BaseCallback
-	err error
-}
-
-func (c *failingEndCallback) OnEnd(context.Context, interface{}) error { return c.err }
 
 func TestRetrieverErrorsAndCancellation(t *testing.T) {
 	sentinel := errors.New("backend unavailable")
@@ -110,8 +101,6 @@ func TestRetrieverErrorsAndCancellation(t *testing.T) {
 	require.True(t, c.Done)
 	require.ErrorIs(t, c.Error, sentinel)
 	good := NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { return []*interfaces.Document{}, nil })
-	_, err = good.WithCallbacks(&failingEndCallback{err: sentinel}).Invoke(context.Background(), "query")
-	require.ErrorIs(t, err, sentinel)
 	_, err = NewBaseRetriever().Invoke(context.Background(), "query")
 	require.Error(t, err)
 	ctx, cancel := context.WithCancel(context.Background())

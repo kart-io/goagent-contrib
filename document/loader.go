@@ -3,9 +3,14 @@ package document
 import (
 	"context"
 
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/interfaces"
 )
+
+// EventTypeLoader is the observe event type emitted by document loaders.
+// Event paths name the loader, such as "text" or "load_and_split/web";
+// events never carry file paths or URLs.
+const EventTypeLoader = "document_loader"
 
 // DocumentLoader 文档加载器接口
 //
@@ -25,18 +30,16 @@ type DocumentLoader interface {
 //
 // 提供默认的 LoadAndSplit 实现
 type BaseDocumentLoader struct {
-	metadata        map[string]interface{}
-	callbackManager *core.CallbackManager
+	metadata map[string]interface{}
 }
 
 // NewBaseDocumentLoader 创建基础加载器
-func NewBaseDocumentLoader(metadata map[string]interface{}, callbacks *core.CallbackManager) *BaseDocumentLoader {
+func NewBaseDocumentLoader(metadata map[string]interface{}) *BaseDocumentLoader {
 	if metadata == nil {
 		metadata = make(map[string]interface{})
 	}
 	return &BaseDocumentLoader{
-		metadata:        metadata,
-		callbackManager: callbacks,
+		metadata: metadata,
 	}
 }
 
@@ -50,22 +53,13 @@ func (l *BaseDocumentLoader) LoadAndSplit(
 	ctx context.Context,
 	loader DocumentLoader,
 	splitter TextSplitter,
-) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"operation": "load_and_split",
-		}); err != nil {
-			return nil, err
-		}
-	}
+) (_ []*interfaces.Document, err error) {
+	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "load_and_split"})
+	defer func() { end(err, false) }()
 
 	// 加载文档
 	docs, err := loader.Load(ctx)
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
 	}
 
@@ -73,26 +67,9 @@ func (l *BaseDocumentLoader) LoadAndSplit(
 	if splitter != nil {
 		docs, err = splitter.SplitDocuments(docs)
 		if err != nil {
-			if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-				return nil, cbErr
-			}
-			return nil, err
-		}
-	}
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_docs": len(docs),
-		}); err != nil {
 			return nil, err
 		}
 	}
 
 	return docs, nil
-}
-
-// GetCallbackManager 获取回调管理器
-func (l *BaseDocumentLoader) GetCallbackManager() *core.CallbackManager {
-	return l.callbackManager
 }

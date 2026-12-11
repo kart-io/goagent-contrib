@@ -5,14 +5,19 @@ import (
 	"reflect"
 
 	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
 
+// EventTypeRetriever is the observe event type emitted by BaseRetriever.Invoke.
+// The event path is the retriever's Name; events never carry the query or documents.
+const EventTypeRetriever = "retriever"
+
 // Retriever 定义检索器接口
 //
 // 借鉴 LangChain 的 Retriever 设计，提供统一的文档检索接口
-// 继承自 Runnable[string, []*interfaces.Document]，支持管道操作和回调
+// 继承自 Runnable[string, []*interfaces.Document]，支持管道操作
 type Retriever interface {
 	core.Runnable[string, []*interfaces.Document]
 
@@ -74,41 +79,19 @@ func NewBaseRetriever() *BaseRetriever {
 }
 
 // Invoke 执行检索（实现 Runnable 接口）
-func (r *BaseRetriever) Invoke(ctx context.Context, query string) ([]*interfaces.Document, error) {
+func (r *BaseRetriever) Invoke(ctx context.Context, query string) (_ []*interfaces.Document, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	// 触发回调
-	callbacks := r.GetConfig().Callbacks
-	if _, err := core.NotifyCallbacks(ctx, "retriever", "on_start", callbacks, func(cb core.Callback) error {
-		return cb.OnStart(ctx, query)
-	}); err != nil {
-		return nil, err
-	}
+	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeRetriever, Path: r.Name})
+	defer func() { end(err, false) }()
 
 	// 执行检索（由子类实现）
 	docs, err := r.GetRelevantDocuments(ctx, query)
 	if err == nil {
 		err = ctx.Err()
 	}
-
-	// 触发回调
-	if err != nil {
-		if panicked, panicErr := core.NotifyCallbacks(ctx, "retriever", "on_error", callbacks, func(cb core.Callback) error {
-			_ = cb.OnError(ctx, err)
-			return nil
-		}); panicked {
-			return nil, panicErr
-		}
-		return docs, err
-	}
-	if _, callbackErr := core.NotifyCallbacks(ctx, "retriever", "on_end", callbacks, func(cb core.Callback) error {
-		return cb.OnEnd(ctx, docs)
-	}); callbackErr != nil {
-		return nil, callbackErr
-	}
-
-	return docs, nil
+	return docs, err
 }
 
 // Stream 流式执行（默认实现）
@@ -142,13 +125,6 @@ func (r *BaseRetriever) Pipe(next core.Runnable[[]*interfaces.Document, any]) co
 	return core.NewRunnablePipe[string, []*interfaces.Document, any](r, next)
 }
 
-// WithCallbacks 添加回调
-func (r *BaseRetriever) WithCallbacks(callbacks ...core.Callback) core.Runnable[string, []*interfaces.Document] {
-	newRetriever := *r
-	newRetriever.BaseRunnable = r.BaseRunnable.WithCallbacks(callbacks...)
-	return &newRetriever
-}
-
 // WithConfig 配置 Retriever
 func (r *BaseRetriever) WithConfig(config core.RunnableConfig) core.Runnable[string, []*interfaces.Document] {
 	newRetriever := *r
@@ -163,7 +139,7 @@ func (r *BaseRetriever) GetRelevantDocuments(ctx context.Context, query string) 
 		return nil, err
 	}
 	if r.retrieve == nil {
-		return nil, agentErrors.New(agentErrors.CodeInvalidConfig, "retriever has no retrieval function; use a concrete constructor or AsRetriever")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "retriever has no retrieval function; use a concrete constructor or AsRetriever")
 	}
 	return r.retrieve(ctx, query)
 }

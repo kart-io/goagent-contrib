@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
@@ -22,10 +22,9 @@ type TextLoader struct {
 
 // TextLoaderConfig 文本加载器配置
 type TextLoaderConfig struct {
-	FilePath        string
-	Encoding        string
-	Metadata        map[string]interface{}
-	CallbackManager *core.CallbackManager
+	FilePath string
+	Encoding string
+	Metadata map[string]interface{}
 }
 
 // NewTextLoader 创建文本加载器
@@ -43,31 +42,21 @@ func NewTextLoader(config TextLoaderConfig) *TextLoader {
 	config.Metadata["encoding"] = config.Encoding
 
 	return &TextLoader{
-		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata),
 		filePath:           config.FilePath,
 		encoding:           config.Encoding,
 	}
 }
 
 // Load 加载文本文件
-func (l *TextLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"loader":    "text",
-			"file_path": l.filePath,
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *TextLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "text"})
+	defer func() { end(err, false) }()
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to read file")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to read file")
 	}
 
 	// 创建文档
@@ -75,16 +64,6 @@ func (l *TextLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 	metadata["file_size"] = len(content)
 
 	doc := retrieval.NewDocument(string(content), metadata)
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_docs":  1,
-			"file_size": len(content),
-		}); err != nil {
-			return nil, err
-		}
-	}
 
 	return []*interfaces.Document{doc}, nil
 }
@@ -107,12 +86,11 @@ type DirectoryLoader struct {
 
 // DirectoryLoaderConfig 目录加载器配置
 type DirectoryLoaderConfig struct {
-	DirPath         string
-	Glob            string
-	Recursive       bool
-	Loader          func(string) DocumentLoader
-	Metadata        map[string]interface{}
-	CallbackManager *core.CallbackManager
+	DirPath   string
+	Glob      string
+	Recursive bool
+	Loader    func(string) DocumentLoader
+	Metadata  map[string]interface{}
 }
 
 // NewDirectoryLoader 创建目录加载器
@@ -138,7 +116,7 @@ func NewDirectoryLoader(config DirectoryLoaderConfig) *DirectoryLoader {
 	config.Metadata["glob_pattern"] = config.Glob
 
 	return &DirectoryLoader{
-		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: NewBaseDocumentLoader(config.Metadata),
 		dirPath:            config.DirPath,
 		glob:               config.Glob,
 		recursive:          config.Recursive,
@@ -147,21 +125,12 @@ func NewDirectoryLoader(config DirectoryLoaderConfig) *DirectoryLoader {
 }
 
 // Load 加载目录中的所有文件
-func (l *DirectoryLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnStart(ctx, map[string]interface{}{
-			"loader":    "directory",
-			"dir_path":  l.dirPath,
-			"recursive": l.recursive,
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *DirectoryLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	ctx, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "directory"})
+	defer func() { end(err, false) }()
 
 	// 查找匹配的文件
 	var files []string
-	var err error
 
 	if l.recursive {
 		err = filepath.Walk(l.dirPath, func(path string, info os.FileInfo, err error) error {
@@ -185,10 +154,7 @@ func (l *DirectoryLoader) Load(ctx context.Context) ([]*interfaces.Document, err
 	}
 
 	if err != nil {
-		if cbErr := l.callbackManager.NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to list files")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to list files")
 	}
 
 	// 加载每个文件
@@ -203,16 +169,6 @@ func (l *DirectoryLoader) Load(ctx context.Context) ([]*interfaces.Document, err
 		}
 
 		allDocs = append(allDocs, docs...)
-	}
-
-	// 触发回调
-	if l.callbackManager != nil {
-		if err := l.callbackManager.OnEnd(ctx, map[string]interface{}{
-			"num_files": len(files),
-			"num_docs":  len(allDocs),
-		}); err != nil {
-			return nil, err
-		}
 	}
 
 	return allDocs, nil

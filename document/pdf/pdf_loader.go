@@ -13,7 +13,7 @@ import (
 
 	"github.com/kart-io/goagent-contrib/document"
 	"github.com/kart-io/goagent-contrib/retrieval"
-	"github.com/kart-io/goagent/core"
+	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
@@ -36,8 +36,6 @@ type PDFLoaderConfig struct {
 	Password string
 	// Metadata 额外的元数据
 	Metadata map[string]interface{}
-	// CallbackManager 回调管理器
-	CallbackManager *core.CallbackManager
 }
 
 // NewPDFLoader 创建 PDF 加载器
@@ -54,7 +52,7 @@ func NewPDFLoader(config PDFLoaderConfig) *PDFLoader {
 	config.Metadata["loader_type"] = "pdf"
 
 	return &PDFLoader{
-		BaseDocumentLoader: document.NewBaseDocumentLoader(config.Metadata, config.CallbackManager),
+		BaseDocumentLoader: document.NewBaseDocumentLoader(config.Metadata),
 		source:             config.Source,
 		isURL:              isURL,
 		password:           config.Password,
@@ -62,20 +60,12 @@ func NewPDFLoader(config PDFLoaderConfig) *PDFLoader {
 }
 
 // Load 加载 PDF 文档
-func (l *PDFLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发开始回调
-	if l.GetCallbackManager() != nil {
-		if err := l.GetCallbackManager().OnStart(ctx, map[string]interface{}{
-			"loader": "pdf",
-			"source": l.callbackSource(),
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *PDFLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
+	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
+	defer func() { end(err, false) }()
 
 	var pdfReader io.ReaderAt
 	var size int64
-	var err error
 
 	if l.isURL {
 		// 从 URL 下载 PDF
@@ -86,18 +76,12 @@ func (l *PDFLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 	}
 
 	if err != nil {
-		if cbErr := l.GetCallbackManager().NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
 	}
 
 	// 解析 PDF
 	content, pageCount, err := l.parsePDF(pdfReader, size)
 	if err != nil {
-		if cbErr := l.GetCallbackManager().NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
 	}
 
@@ -107,16 +91,6 @@ func (l *PDFLoader) Load(ctx context.Context) ([]*interfaces.Document, error) {
 	metadata["content_length"] = len(content)
 
 	doc := retrieval.NewDocument(content, metadata)
-
-	// 触发完成回调
-	if l.GetCallbackManager() != nil {
-		if err := l.GetCallbackManager().OnEnd(ctx, map[string]interface{}{
-			"num_docs":   1,
-			"page_count": pageCount,
-		}); err != nil {
-			return nil, err
-		}
-	}
 
 	return []*interfaces.Document{doc}, nil
 }
@@ -129,21 +103,12 @@ func (l *PDFLoader) LoadAndSplit(ctx context.Context, splitter document.TextSpli
 // LoadByPage 按页加载 PDF 文档
 //
 // 返回每页作为单独的文档
-func (l *PDFLoader) LoadByPage(ctx context.Context) ([]*interfaces.Document, error) {
-	// 触发开始回调
-	if l.GetCallbackManager() != nil {
-		if err := l.GetCallbackManager().OnStart(ctx, map[string]interface{}{
-			"loader": "pdf",
-			"source": l.callbackSource(),
-			"mode":   "by_page",
-		}); err != nil {
-			return nil, err
-		}
-	}
+func (l *PDFLoader) LoadByPage(ctx context.Context) (_ []*interfaces.Document, err error) {
+	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
+	defer func() { end(err, false) }()
 
 	var pdfReader io.ReaderAt
 	var size int64
-	var err error
 
 	if l.isURL {
 		pdfReader, size, err = l.downloadPDF(ctx)
@@ -152,65 +117,41 @@ func (l *PDFLoader) LoadByPage(ctx context.Context) ([]*interfaces.Document, err
 	}
 
 	if err != nil {
-		if cbErr := l.GetCallbackManager().NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
 	}
 
 	// 解析 PDF 并按页提取
 	docs, err := l.parsePDFByPage(pdfReader, size)
 	if err != nil {
-		if cbErr := l.GetCallbackManager().NotifyError(ctx, err); cbErr != nil {
-			return nil, cbErr
-		}
 		return nil, err
 	}
 
-	// 触发完成回调
-	if l.GetCallbackManager() != nil {
-		if err := l.GetCallbackManager().OnEnd(ctx, map[string]interface{}{
-			"num_docs":   len(docs),
-			"page_count": len(docs),
-		}); err != nil {
-			return nil, err
-		}
-	}
-
 	return docs, nil
-}
-
-// callbackSource 返回交给回调的来源：远程 URL 脱敏，本地路径原样返回
-func (l *PDFLoader) callbackSource() string {
-	if l.isURL {
-		return errors.RedactURL(l.source)
-	}
-	return l.source
 }
 
 // downloadPDF 从 URL 下载 PDF
 func (l *PDFLoader) downloadPDF(ctx context.Context) (io.ReaderAt, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", l.source, nil)
 	if err != nil {
-		return nil, 0, errors.Wrap(errors.RedactURLError(err), errors.CodeInternal, "failed to create HTTP request")
+		return nil, 0, errors.Wrap(errors.RedactURLError(err), errors.KindOf(err), "failed to create HTTP request")
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, 0, errors.Wrap(errors.RedactURLError(err), errors.CodeInternal, "failed to download PDF")
+		return nil, 0, errors.Wrap(errors.RedactURLError(err), errors.KindOf(err), "failed to download PDF")
 	}
 	defer func() {
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, errors.New(errors.CodeInternal, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
+		return nil, 0, errors.New(errors.KindInternal, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
 	}
 
 	// 读取全部内容到内存
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, 0, errors.Wrap(err, errors.CodeInternal, "failed to read PDF content")
+		return nil, 0, errors.Wrap(err, errors.KindOf(err), "failed to read PDF content")
 	}
 
 	return bytes.NewReader(data), int64(len(data)), nil
@@ -220,7 +161,7 @@ func (l *PDFLoader) downloadPDF(ctx context.Context) (io.ReaderAt, int64, error)
 func (l *PDFLoader) readLocalPDF() (io.ReaderAt, int64, error) {
 	file, err := os.Open(l.source)
 	if err != nil {
-		return nil, 0, errors.Wrap(err, errors.CodeInternal, "failed to open PDF file")
+		return nil, 0, errors.Wrap(err, errors.KindOf(err), "failed to open PDF file")
 	}
 	// 确保文件在函数返回时关闭
 	defer func() {
@@ -233,13 +174,13 @@ func (l *PDFLoader) readLocalPDF() (io.ReaderAt, int64, error) {
 	// 获取文件大小
 	stat, err := file.Stat()
 	if err != nil {
-		return nil, 0, errors.Wrap(err, errors.CodeInternal, "failed to get file info")
+		return nil, 0, errors.Wrap(err, errors.KindOf(err), "failed to get file info")
 	}
 
 	// 读取全部内容到内存（避免文件句柄问题）
 	data, err := io.ReadAll(file)
 	if err != nil {
-		return nil, 0, errors.Wrap(err, errors.CodeInternal, "failed to read PDF file")
+		return nil, 0, errors.Wrap(err, errors.KindOf(err), "failed to read PDF file")
 	}
 
 	return bytes.NewReader(data), stat.Size(), nil
@@ -249,7 +190,7 @@ func (l *PDFLoader) readLocalPDF() (io.ReaderAt, int64, error) {
 func (l *PDFLoader) parsePDF(reader io.ReaderAt, size int64) (string, int, error) {
 	pdfReader, err := lpdf.NewReader(reader, size)
 	if err != nil {
-		return "", 0, errors.Wrap(err, errors.CodeInternal, "failed to parse PDF")
+		return "", 0, errors.Wrap(err, errors.KindOf(err), "failed to parse PDF")
 	}
 
 	pageCount := pdfReader.NumPage()
@@ -280,7 +221,7 @@ func (l *PDFLoader) parsePDF(reader io.ReaderAt, size int64) (string, int, error
 func (l *PDFLoader) parsePDFByPage(reader io.ReaderAt, size int64) ([]*interfaces.Document, error) {
 	pdfReader, err := lpdf.NewReader(reader, size)
 	if err != nil {
-		return nil, errors.Wrap(err, errors.CodeInternal, "failed to parse PDF")
+		return nil, errors.Wrap(err, errors.KindOf(err), "failed to parse PDF")
 	}
 
 	pageCount := pdfReader.NumPage()

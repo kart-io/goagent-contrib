@@ -3,8 +3,6 @@ package document
 import (
 	"strings"
 	"unicode/utf8"
-
-	"github.com/kart-io/goagent/core"
 )
 
 // CodeTextSplitter 代码分割器
@@ -30,10 +28,9 @@ const (
 
 // CodeTextSplitterConfig 代码分割器配置
 type CodeTextSplitterConfig struct {
-	Language        string
-	ChunkSize       int
-	ChunkOverlap    int
-	CallbackManager *core.CallbackManager
+	Language     string
+	ChunkSize    int
+	ChunkOverlap int
 }
 
 // NewCodeTextSplitter 创建代码分割器
@@ -43,11 +40,10 @@ func NewCodeTextSplitter(config CodeTextSplitterConfig) *CodeTextSplitter {
 	}
 
 	baseConfig := BaseTextSplitterConfig{
-		ChunkSize:       config.ChunkSize,
-		ChunkOverlap:    config.ChunkOverlap,
-		CallbackManager: config.CallbackManager,
-		LengthFunction:  utf8.RuneCountInString,
-		KeepSeparator:   true,
+		ChunkSize:      config.ChunkSize,
+		ChunkOverlap:   config.ChunkOverlap,
+		LengthFunction: utf8.RuneCountInString,
+		KeepSeparator:  true,
 	}
 
 	splitter := &CodeTextSplitter{

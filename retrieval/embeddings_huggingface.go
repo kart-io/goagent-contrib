@@ -3,12 +3,15 @@ package retrieval
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 
 	"github.com/kart-io/goagent/codec/json"
 	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/llm"
 )
 
 // HuggingFaceEmbedder 使用 Hugging Face 的嵌入模型
@@ -140,11 +143,12 @@ func (e *HuggingFaceEmbedder) EmbedBatch(ctx context.Context, texts []string) ([
 
 	// 检查错误响应
 	if resp.StatusCode != http.StatusOK {
+		msg := fmt.Sprintf("Hugging Face API error (status %d)", resp.StatusCode)
 		var errResp hfErrorResponse
 		if err := json.Unmarshal(body, &errResp); err == nil && errResp.Error != "" {
-			return nil, agentErrors.Newf(agentErrors.KindInternal, "Hugging Face API error (status %d): %s", resp.StatusCode, errResp.Error)
+			msg += ": " + errResp.Error
 		}
-		return nil, agentErrors.Newf(agentErrors.KindInternal, "Hugging Face API error (status %d)", resp.StatusCode)
+		return nil, &llm.ProviderError{StatusCode: resp.StatusCode, Err: errors.New(msg)}
 	}
 
 	// 解析响应 - Hugging Face 返回格式为 [][]float64 或 [][][]float64

@@ -9,6 +9,7 @@ import (
 	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
+	"github.com/kart-io/goagent/llm"
 	"github.com/kart-io/goagent/utils/httpclient"
 )
 
@@ -81,8 +82,9 @@ func (l *WebLoader) Load(ctx context.Context) (_ []*interfaces.Document, err err
 
 	// 检查状态码
 	if resp.StatusCode() != 200 {
-		err := errors.New(errors.KindInternal, "http status: "+resp.Status())
-		return nil, err
+		// 状态码到 Kind 的映射只在 llm.ProviderError 维护一份，这里借用而不另抄。
+		kind := (&llm.ProviderError{StatusCode: resp.StatusCode()}).ErrorKind()
+		return nil, errors.New(kind, "http status: "+resp.Status())
 	}
 
 	// 获取响应内容

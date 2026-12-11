@@ -28,3 +28,28 @@ func TestPDFLoader_DownloadKeepsTimeoutKind(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to download PDF")
 	assert.NotContains(t, err.Error(), "secret-xyz")
 }
+
+// 下载返回非 200 时按状态码归类，不一律报 KindInternal。
+func TestPDFLoader_DownloadStatusKind(t *testing.T) {
+	tests := []struct {
+		status int
+		kind   agentErrors.Kind
+	}{
+		{http.StatusBadRequest, agentErrors.KindInvalidInput},
+		{http.StatusForbidden, agentErrors.KindPermissionDenied},
+		{http.StatusNotFound, agentErrors.KindNotFound},
+		{http.StatusTooManyRequests, agentErrors.KindRateLimited},
+		{http.StatusServiceUnavailable, agentErrors.KindUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+			}))
+			defer server.Close()
+			_, err := NewPDFLoader(PDFLoaderConfig{Source: server.URL + "/doc.pdf"}).Load(context.Background())
+			require.Error(t, err)
+			assert.Equal(t, tt.kind, agentErrors.KindOf(err))
+		})
+	}
+}

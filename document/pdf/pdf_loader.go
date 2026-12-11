@@ -16,6 +16,7 @@ import (
 	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
+	"github.com/kart-io/goagent/llm"
 )
 
 // PDFLoader PDF 文档加载器
@@ -145,7 +146,9 @@ func (l *PDFLoader) downloadPDF(ctx context.Context) (io.ReaderAt, int64, error)
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, errors.New(errors.KindInternal, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
+		// 状态码到 Kind 的映射只在 llm.ProviderError 维护一份，这里借用而不另抄。
+		kind := (&llm.ProviderError{StatusCode: resp.StatusCode}).ErrorKind()
+		return nil, 0, errors.New(kind, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
 	}
 
 	// 读取全部内容到内存

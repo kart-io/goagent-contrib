@@ -3,6 +3,8 @@ package cohere
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"github.com/kart-io/goagent-contrib/retrieval"
 	"github.com/kart-io/goagent/codec/json"
 	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/llm"
 )
 
 // CohereEmbedder 使用 Cohere 的嵌入模型
@@ -149,11 +152,12 @@ func (e *CohereEmbedder) EmbedBatch(ctx context.Context, texts []string) ([][]fl
 
 	// 检查错误响应
 	if resp.StatusCode != http.StatusOK {
+		msg := fmt.Sprintf("Cohere API error (status %d)", resp.StatusCode)
 		var errResp cohereErrorResponse
 		if err := json.Unmarshal(body, &errResp); err == nil && errResp.Message != "" {
-			return nil, agentErrors.Newf(agentErrors.KindInternal, "Cohere API error (status %d): %s", resp.StatusCode, errResp.Message)
+			msg += ": " + errResp.Message
 		}
-		return nil, agentErrors.Newf(agentErrors.KindInternal, "Cohere API error (status %d)", resp.StatusCode)
+		return nil, &llm.ProviderError{StatusCode: resp.StatusCode, Err: errors.New(msg)}
 	}
 
 	// 解析响应

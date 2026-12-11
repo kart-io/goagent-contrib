@@ -191,7 +191,7 @@ func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolI
 	// Get or create connection
 	db, err := t.getConnection(params.Connection)
 	if err != nil {
-		return nil, agentErrors.Wrapf(err, agentErrors.KindInternal, "connection error (driver %q, connection_id %q)", params.Connection.Driver, params.Connection.ConnectionID)
+		return nil, agentErrors.Wrapf(err, agentErrors.KindOf(err), "connection error (driver %q, connection_id %q)", params.Connection.Driver, params.Connection.ConnectionID)
 	}
 
 	// Create context with timeout
@@ -302,7 +302,8 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 	}
 	db, err := sql.Open(driver, config.DSN)
 	if err != nil {
-		return nil, err
+		// sql.Open 只校验驱动是否注册，驱动名来自工具参数。
+		return nil, agentErrors.Wrap(err, agentErrors.KindInvalidInput, "open database")
 	}
 
 	// Configure connection pool
@@ -324,7 +325,7 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 				"component", "database_query_tool",
 				"operation", "getConnection")
 		}
-		return nil, err
+		return nil, agentErrors.Wrap(err, agentErrors.KindUnavailable, "ping database")
 	}
 
 	// Store connection if ID provided

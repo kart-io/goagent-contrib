@@ -5,6 +5,8 @@ import (
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,10 +28,6 @@ type FileToolConfig struct {
 func DefaultFileToolConfig() *FileToolConfig {
 	return &FileToolConfig{
 		MaxFileSize: 100 * 1024 * 1024, // 100MB
-		AllowedPaths: []string{
-			"/tmp",
-			"/var/tmp",
-		},
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",
@@ -62,14 +60,14 @@ type fileOptions struct {
 
 // validatePath 验证路径安全性
 func validatePath(config *FileToolConfig, path string) error {
-	// 转换为绝对路径
-	absPath, err := filepath.Abs(path)
+	// 按符号链接解析后的真实位置判断，否则根目录内的链接可把访问带到根目录外。
+	realPath, err := resolvePath(path)
 	if err != nil {
-		return err
+		return agentErrors.Wrapf(err, agentErrors.KindPermissionDenied, "cannot resolve path %q", path)
 	}
 
 	for _, forbidden := range config.ForbiddenPaths {
-		in, err := within(absPath, forbidden)
+		in, err := within(realPath, forbidden)
 		if err != nil {
 			return err
 		}
@@ -79,7 +77,7 @@ func validatePath(config *FileToolConfig, path string) error {
 	}
 
 	if config.BasePath != "" {
-		in, err := within(absPath, config.BasePath)
+		in, err := within(realPath, config.BasePath)
 		if err != nil {
 			return err
 		}
@@ -88,12 +86,30 @@ func validatePath(config *FileToolConfig, path string) error {
 		}
 	}
 
+	if len(config.AllowedPaths) > 0 {
+		allowed := false
+		for _, root := range config.AllowedPaths {
+			in, err := within(realPath, root)
+			if err != nil {
+				return err
+			}
+			if in {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q is not within any allowed path", path)
+		}
+	}
+
 	return nil
 }
 
 // within 按目录分段判断 absPath 是否位于 root 之内（含 root 本身），避免字符串前缀把 /a/subx 当成 /a/sub 的子路径。
+// root 同样解析符号链接，absPath 须已由 resolvePath 解析。
 func within(absPath, root string) (bool, error) {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := resolvePath(root)
 	if err != nil {
 		return false, err
 	}
@@ -102,6 +118,31 @@ func within(absPath, root string) (bool, error) {
 		return false, nil
 	}
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
+}
+
+// resolvePath 返回解析符号链接后的绝对路径。路径尚不存在时（如待写入的文件）解析最近的已存在祖先再拼回剩余部分；
+// 悬空或成环的链接无法确定落点，直接拒绝。解析与随后的文件操作之间仍有竞态，宿主须保证根目录不被不可信方改写。
+func resolvePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	rest := ""
+	for cur := abs; ; {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
+			return filepath.Join(resolved, rest), nil
+		}
+		if _, lerr := os.Lstat(cur); lerr == nil || !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
 }
 
 // readLines 从文件中读取指定行数

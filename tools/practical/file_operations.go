@@ -32,10 +32,6 @@ func NewFileOperationsTool(basePath string) *FileOperationsTool {
 	config := &FileToolConfig{
 		BasePath:    basePath,
 		MaxFileSize: 100 * 1024 * 1024, // 100MB
-		AllowedPaths: []string{
-			"/tmp",
-			"/var/tmp",
-		},
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",

@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/kart-io/goagent v0.68.0
-	github.com/kart-io/goagent-contrib/durable/pgstore v0.9.0
+	github.com/kart-io/goagent-contrib/durable/pgstore v0.10.0
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/otel/trace v1.47.0
 )

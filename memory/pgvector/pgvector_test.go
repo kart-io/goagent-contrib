@@ -113,7 +113,7 @@ func TestSchemaRejectsDimMismatch(t *testing.T) {
 
 func TestNewRequiresPool(t *testing.T) {
 	_, err := New(context.Background(), Config{})
-	require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "期望 KindInvalidInput，得到 %v", err)
+	require.Truef(t, agentErrors.IsKind(err, agentErrors.KindInvalidConfig), "期望 KindInvalidConfig，得到 %v", err)
 }
 
 func TestSharedAcrossInstances(t *testing.T) {

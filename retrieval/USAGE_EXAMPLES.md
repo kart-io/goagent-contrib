@@ -391,8 +391,10 @@ if err != nil {
         // Bad query or vector dimension mismatch
     case errors.KindInvalidConfig:
         // Missing or invalid configuration
+    case errors.KindRateLimited, errors.KindUnavailable:
+        // Embedding service throttled (429) or temporarily down (5xx); retryable
     case errors.KindInternal:
-        // Embedding or search backend failure
+        // Unclassified embedding or search backend failure
     }
 }
 ```

@@ -52,7 +52,7 @@ func NewMarkdownLoader(config MarkdownLoaderConfig) *MarkdownLoader {
 // Load 加载 Markdown 文件
 func (l *MarkdownLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	_, end := observe.Start(ctx, observe.Event{Type: EventTypeLoader, Path: "markdown"})
-	defer func() { end(err, false) }()
+	defer endLoad(end, &err, "markdown")
 
 	// 读取文件
 	content, err := os.ReadFile(l.filePath)

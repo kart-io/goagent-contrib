@@ -68,3 +68,30 @@ func TestRetrieverObserverPanicKeepsResult(t *testing.T) {
 	_, err = NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { return nil, retrieveErr }).Invoke(ctx, "q")
 	require.ErrorIs(t, err, retrieveErr)
 }
+
+// 检索实现 panic 时记为 panic 失败事件，panic 原样继续向上抛出，不被吞成错误返回值。
+func TestRetrieverPanicObservedAsError(t *testing.T) {
+	log := &eventLog{}
+	r := NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { panic("retriever boom") })
+	r.Name = "kb"
+	require.PanicsWithValue(t, "retriever boom", func() {
+		_, _ = r.Invoke(observe.WithObserver(context.Background(), log), "q")
+	})
+	require.Len(t, log.events, 2)
+	last := log.events[1]
+	assert.Equal(t, "retriever_error", last.Type)
+	assert.Equal(t, observe.ErrorKindPanic, last.ErrorKind)
+}
+
+// 未命名的检索器以 retriever 作观察路径，不发出空路径事件。
+func TestRetrieverEmptyNameObservePath(t *testing.T) {
+	log := &eventLog{}
+	r := NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { return nil, nil })
+	r.Name = ""
+	_, err := r.Invoke(observe.WithObserver(context.Background(), log), "q")
+	require.NoError(t, err)
+	require.Len(t, log.events, 2)
+	for _, e := range log.events {
+		assert.Equal(t, "retriever", e.Path)
+	}
+}

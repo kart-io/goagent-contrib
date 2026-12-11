@@ -14,6 +14,7 @@ import (
 	agentcore "github.com/kart-io/goagent/core"
 	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
+	"github.com/kart-io/goagent/llm"
 	"github.com/kart-io/goagent/utils/httpclient"
 )
 
@@ -289,7 +290,9 @@ func (t *WebScraperTool) fetchPage(ctx context.Context, urlStr string) (*goquery
 	}
 
 	if !resp.IsSuccess() {
-		return nil, agentErrors.Newf(agentErrors.KindInternal, "HTTP request failed: GET %s returned %s", agentErrors.RedactURL(urlStr), resp.Status())
+		// 状态码到 Kind 的映射只在 llm.ProviderError 维护一份，这里借用而不另抄。
+		kind := (&llm.ProviderError{StatusCode: resp.StatusCode()}).ErrorKind()
+		return nil, agentErrors.Newf(kind, "HTTP request failed: GET %s returned %s", agentErrors.RedactURL(urlStr), resp.Status())
 	}
 
 	return goquery.NewDocumentFromReader(strings.NewReader(resp.String()))

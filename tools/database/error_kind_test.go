@@ -18,13 +18,22 @@ func TestDatabaseErrorMessages(t *testing.T) {
 		contains []string
 	}{
 		{
-			name: "连接失败带驱动与连接 ID",
+			name: "未知驱动属调用方输入错误并带驱动与连接 ID",
 			args: map[string]interface{}{
 				"connection": map[string]interface{}{"driver": "nosuchdriver", "dsn": "x", "connection_id": "c1"},
 				"query":      "SELECT 1",
 			},
-			kind:     agentErrors.KindInternal,
+			kind:     agentErrors.KindInvalidInput,
 			contains: []string{"nosuchdriver", "c1"},
+		},
+		{
+			name: "数据库不可达视为依赖不可用",
+			args: map[string]interface{}{
+				"connection": map[string]interface{}{"driver": "sqlite", "dsn": "file:/nonexistent-dir-goagent/x.db?mode=ro", "connection_id": "c2"},
+				"query":      "SELECT 1",
+			},
+			kind:     agentErrors.KindUnavailable,
+			contains: []string{"sqlite", "c2"},
 		},
 		{
 			name:     "参数校验失败向模型说明原因",

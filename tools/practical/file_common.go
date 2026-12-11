@@ -68,21 +68,40 @@ func validatePath(config *FileToolConfig, path string) error {
 		return err
 	}
 
-	// 检查禁止路径
 	for _, forbidden := range config.ForbiddenPaths {
-		if strings.HasPrefix(absPath, forbidden) {
+		in, err := within(absPath, forbidden)
+		if err != nil {
+			return err
+		}
+		if in {
 			return agentErrors.Newf(agentErrors.KindPermissionDenied, "access to path %q is forbidden", path)
 		}
 	}
 
-	// 如果设置了 basePath，确保路径在其范围内
 	if config.BasePath != "" {
-		if !strings.HasPrefix(absPath, config.BasePath) {
+		in, err := within(absPath, config.BasePath)
+		if err != nil {
+			return err
+		}
+		if !in {
 			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q must be within base path", path)
 		}
 	}
 
 	return nil
+}
+
+// within 按目录分段判断 absPath 是否位于 root 之内（含 root 本身），避免字符串前缀把 /a/subx 当成 /a/sub 的子路径。
+func within(absPath, root string) (bool, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return false, err
+	}
+	rel, err := filepath.Rel(absRoot, absPath)
+	if err != nil {
+		return false, nil
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)), nil
 }
 
 // readLines 从文件中读取指定行数

@@ -16,6 +16,7 @@ import (
 	"github.com/kart-io/goagent/core/observe"
 	"github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
+	"github.com/kart-io/goagent/llm"
 )
 
 // PDFLoader PDF 文档加载器
@@ -62,7 +63,13 @@ func NewPDFLoader(config PDFLoaderConfig) *PDFLoader {
 // Load 加载 PDF 文档
 func (l *PDFLoader) Load(ctx context.Context) (_ []*interfaces.Document, err error) {
 	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
-	defer func() { end(err, false) }()
+	defer func() {
+		if v := recover(); v != nil {
+			end(errors.NewPanicError("PDF 加载器", v), false)
+			panic(v)
+		}
+		end(err, false)
+	}()
 
 	var pdfReader io.ReaderAt
 	var size int64
@@ -104,8 +111,14 @@ func (l *PDFLoader) LoadAndSplit(ctx context.Context, splitter document.TextSpli
 //
 // 返回每页作为单独的文档
 func (l *PDFLoader) LoadByPage(ctx context.Context) (_ []*interfaces.Document, err error) {
-	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
-	defer func() { end(err, false) }()
+	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf_pages"})
+	defer func() {
+		if v := recover(); v != nil {
+			end(errors.NewPanicError("PDF 加载器", v), false)
+			panic(v)
+		}
+		end(err, false)
+	}()
 
 	var pdfReader io.ReaderAt
 	var size int64
@@ -145,7 +158,9 @@ func (l *PDFLoader) downloadPDF(ctx context.Context) (io.ReaderAt, int64, error)
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, errors.New(errors.KindInternal, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
+		// 状态码到 Kind 的映射只在 llm.ProviderError 维护一份，这里借用而不另抄。
+		kind := (&llm.ProviderError{StatusCode: resp.StatusCode}).ErrorKind()
+		return nil, 0, errors.New(kind, fmt.Sprintf("failed to download PDF: HTTP %d", resp.StatusCode))
 	}
 
 	// 读取全部内容到内存

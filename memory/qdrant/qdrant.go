@@ -59,7 +59,7 @@ var _ memory.Index = (*Index)(nil)
 // New 创建 Index；集合在首次写入对应维度时创建。
 func New(_ context.Context, cfg Config) (*Index, error) {
 	if cfg.Client == nil {
-		return nil, agentErrors.New(agentErrors.KindInvalidInput, "qdrant 需要 Client")
+		return nil, agentErrors.New(agentErrors.KindInvalidConfig, "qdrant 需要 Client")
 	}
 	prefix := cfg.Prefix
 	if prefix == "" {

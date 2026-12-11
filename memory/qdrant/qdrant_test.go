@@ -73,7 +73,7 @@ func TestIndexContract(t *testing.T) {
 func TestNewRequiresClient(t *testing.T) {
 	_, err := New(context.Background(), Config{})
 	require.Error(t, err)
-	require.True(t, agentErrors.IsKind(err, agentErrors.KindInvalidInput), "%v", err)
+	require.True(t, agentErrors.IsKind(err, agentErrors.KindInvalidConfig), "%v", err)
 }
 
 // 第 k 名之后的并列多于一页时，阈值重查会扩大 limit 直到取全，结果仍按 ID 升序截断。

@@ -12,6 +12,7 @@ import (
 	agentcore "github.com/kart-io/goagent/core"
 	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
+	"github.com/kart-io/goagent/llm"
 	"github.com/kart-io/goagent/utils/httpclient"
 )
 
@@ -374,7 +375,9 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 
 	// Check for HTTP errors
 	if resp.StatusCode() >= 400 {
-		return result, agentErrors.Newf(agentErrors.KindInternal, "HTTP request failed: %s %s returned %s", params.Method, agentErrors.RedactURL(params.URL), resp.Status())
+		// 状态码到 Kind 的映射只在 llm.ProviderError 维护一份，这里借用而不另抄。
+		kind := (&llm.ProviderError{StatusCode: resp.StatusCode()}).ErrorKind()
+		return result, agentErrors.Newf(kind, "HTTP request failed: %s %s returned %s", params.Method, agentErrors.RedactURL(params.URL), resp.Status())
 	}
 
 	return result, nil

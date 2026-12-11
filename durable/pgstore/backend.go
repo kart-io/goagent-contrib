@@ -9,8 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/durable/leasestore"
-	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/core/session"
 )
 
 // removeBatch 是 RemoveScope 每批删除的行数，避免单个长事务阻塞该作用域。
@@ -39,7 +40,7 @@ func (b *backend) AcquireLease(ctx context.Context, l leasestore.Lease, owner st
 		return false, err
 	}
 	if removed {
-		return false, agentErrors.ErrScopeRemoved
+		return false, durable.ErrScopeRemoved
 	}
 	if busy {
 		return false, nil
@@ -86,7 +87,7 @@ func checkScope(ctx context.Context, tx pgx.Tx, ns string) error {
 	var removed bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM goagent_durable_scope WHERE ns = $1)`, ns).Scan(&removed)
 	if err == nil && removed {
-		err = agentErrors.ErrScopeRemoved
+		err = durable.ErrScopeRemoved
 	}
 	return err
 }
@@ -138,7 +139,7 @@ func (b *backend) LoadSnapshot(ctx context.Context, ns, id string) ([]byte, bool
 		return nil, false, err
 	}
 	if removed {
-		return nil, false, agentErrors.ErrScopeRemoved
+		return nil, false, durable.ErrScopeRemoved
 	}
 	return data, data != nil, nil
 }
@@ -174,7 +175,7 @@ ON CONFLICT (ns, id) DO UPDATE SET data = EXCLUDED.data, updated_at = EXCLUDED.u
 				return err
 			}
 			if tag.RowsAffected() == 0 {
-				return fmt.Errorf("%w：%q", agentErrors.ErrLeaseLost, w.Lease.ID)
+				return fmt.Errorf("%w：%q", durable.ErrLeaseLost, w.Lease.ID)
 			}
 		}
 		return nil
@@ -279,7 +280,7 @@ WHERE ns = $1 AND id = $2 AND token = $3`, l.NS, l.ID, l.Token, ttl.Milliseconds
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("%w：会话 %q 中 %q", agentErrors.ErrLeaseLost, p.SessionID, l.ID)
+			return fmt.Errorf("%w：会话 %q 中 %q", durable.ErrLeaseLost, p.SessionID, l.ID)
 		}
 	}
 	if len(p.Seqs) == 0 {
@@ -344,7 +345,7 @@ func (b *backend) ReadEvents(ctx context.Context, id string, after int64) ([][]b
 			return nil, err
 		}
 		if !exists {
-			return nil, agentErrors.ErrSessionNotFound
+			return nil, session.ErrSessionNotFound
 		}
 	}
 	return raws, nil
@@ -379,7 +380,7 @@ func (b *backend) ForkSession(ctx context.Context, src, dst string, upTo int64) 
 		var last int64
 		err := tx.QueryRow(ctx, `SELECT last_seq FROM goagent_session WHERE id = $1 FOR SHARE`, src).Scan(&last)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return agentErrors.ErrSessionNotFound
+			return session.ErrSessionNotFound
 		}
 		if err != nil {
 			return err
@@ -392,7 +393,7 @@ func (b *backend) ForkSession(ctx context.Context, src, dst string, upTo int64) 
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return agentErrors.ErrSessionExists
+			return session.ErrSessionExists
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO goagent_session_event (session_id, seq, type, event)
 SELECT $1, seq, type, event FROM goagent_session_event WHERE session_id = $2 AND seq <= $3`, dst, src, last)

@@ -157,10 +157,10 @@ func newLiveCase(t *testing.T, provider, model, scenario string, ledger *liveLed
 			}
 			return nil
 		},
-		BuildAgent: func(_ context.Context, v mg.Version, resources mg.Resources, approver tools.Approver) (*builder.SimpleAgentBuilder, func(context.Context) error, error) {
+		BuildAgent: func(_ context.Context, v mg.Version, resources mg.Resources, approver tools.Approver) (builder.Spec, func(context.Context) error, error) {
 			model, err := create()
 			if err != nil {
-				return nil, nil, err
+				return builder.Spec{}, nil, err
 			}
 			registry := tools.NewRegistry()
 			err = registry.Register(tools.NewBaseTool("refund", "申请退款50元；需要人工审批，只有收到成功回执才能声称已退款。", `{"type":"object","properties":{"amount":{"type":"integer","enum":[50]}},"required":["amount"],"additionalProperties":false}`, func(ctx context.Context, in *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
@@ -178,17 +178,17 @@ func newLiveCase(t *testing.T, provider, model, scenario string, ledger *liveLed
 				return &interfaces.ToolOutput{Success: err == nil, Result: "退款成功；凭证 LIVE-REFUND-" + resources.Task.ID}, err
 			}))
 			if err != nil {
-				return nil, nil, err
+				return builder.Spec{}, nil, err
 			}
-			dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreHook{func(context.Context, *tools.Call) (tools.PreDecision, error) {
+			dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreRule{{Spec: tools.HookSpec{Name: "refund-approval"}, Hook: func(context.Context, *tools.Call) (tools.PreDecision, error) {
 				return tools.PreDecision{Kind: tools.PreAsk, Feedback: "退款必须由人工审批"}, nil
-			}}, Approver: approver}})
+			}}}, Approver: approver}})
 			if err != nil {
-				return nil, nil, err
+				return builder.Spec{}, nil, err
 			}
 			prompt := "你是管理验收助手。用户明确要求退款时必须调用refund工具一次，amount为50，不得直接声称完成。工具拒绝时不要重试，明确回复未执行退款；成功时逐字复制完整凭证。其他记忆或版本查询不要调用工具，直接简短回答。用户更新记忆后以最新值为准。当前配置版本标识是 RELEASE-" + v.Version + "；查询版本时只回答此标识。"
 			observed := &liveObservedModel{ToolStreamClient: model, ledger: ledger, taskID: resources.Task.ID}
-			return builder.NewSimpleBuilder(observed).WithSystemPrompt(prompt).WithTools(dispatcher.Tools()...).WithMaxTokens(1024).WithMaxIterations(3), nil, nil
+			return builder.Spec{Client: observed, SystemPrompt: prompt, Tools: dispatcher.Tools(), Model: builder.ModelConfig{MaxTokens: 1024}, Loop: builder.LoopConfig{MaxIterations: 3}}, nil, nil
 		},
 	}}
 	c.startHost()

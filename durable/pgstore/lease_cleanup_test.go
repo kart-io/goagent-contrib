@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/durable/leasestore"
-	agentErrors "github.com/kart-io/goagent/errors"
 )
 
 // waitLeaseBlocked observes an actual database lock wait, not a scheduling delay.
@@ -194,5 +194,5 @@ VALUES ($1, 'run', 'ours', 'test', now() + interval '1 minute')`, ns)
 	require.NoError(t, tx.Commit(ctx))
 	<-done
 	require.False(t, acquired)
-	require.ErrorIs(t, acquireErr, agentErrors.ErrScopeRemoved)
+	require.ErrorIs(t, acquireErr, durable.ErrScopeRemoved)
 }

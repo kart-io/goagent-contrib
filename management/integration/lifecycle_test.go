@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
 	"sync/atomic"
@@ -108,7 +107,7 @@ func TestSecondWorkerRejected(t *testing.T) {
 	other := mg.NewWorker(f.s)
 	ctx, cancel := context.WithTimeout(f.ctx, time.Second)
 	defer cancel()
-	require.ErrorIs(t, other.Run(ctx), agentErrors.ErrManagementOwner)
+	require.ErrorIs(t, other.Run(ctx), mg.ErrManagementOwner)
 }
 func TestConcurrentDecisionsHaveOneWinner(t *testing.T) {
 	var effects, requests atomic.Int32
@@ -139,7 +138,7 @@ func TestConcurrentDecisionsHaveOneWinner(t *testing.T) {
 		if e == nil {
 			wins++
 		} else {
-			require.True(t, errors.Is(e, agentErrors.ErrManagementConflict), e)
+			require.True(t, errors.Is(e, mg.ErrManagementConflict), e)
 		}
 	}
 	require.Equal(t, 1, wins)

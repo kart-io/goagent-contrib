@@ -6,7 +6,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	durablepg "github.com/kart-io/goagent-contrib/durable/pgstore"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -38,7 +37,7 @@ func TestAdmissionRollsBackAllRecords(t *testing.T) {
 	sentinel := errors.New("注入失败")
 	require.ErrorIs(t, s.WithinTx(ctx, func(tx mg.Tx) error { require.NoError(t, tx.Insert(ctx, d)); return sentinel }), sentinel)
 	_, err := s.Get(ctx, "agents", id, id)
-	require.ErrorIs(t, err, agentErrors.ErrManagementNotFound)
+	require.ErrorIs(t, err, mg.ErrManagementNotFound)
 }
 func TestPaginationAppliesVisibilityBeforeLimit(t *testing.T) {
 	ctx, s := database(t)
@@ -94,7 +93,7 @@ func TestConcurrentRevisionCASHasOneWinnerAndTenantForeignKeyIsEnforced(t *testi
 		err := <-outcomes
 		if err == nil {
 			successes++
-		} else if errors.Is(err, agentErrors.ErrManagementConflict) {
+		} else if errors.Is(err, mg.ErrManagementConflict) {
 			conflicts++
 		} else {
 			t.Fatal(err)
@@ -107,7 +106,7 @@ func TestConcurrentRevisionCASHasOneWinnerAndTenantForeignKeyIsEnforced(t *testi
 	require.NoError(t, err)
 	require.ErrorIs(t, s.WithinTx(ctx, func(tx mg.Tx) error {
 		return tx.Insert(ctx, mg.Document{Kind: "versions", TenantID: version.TenantID, ID: version.ID, Revision: 1, CreatedAt: version.CreatedAt, Data: raw})
-	}), agentErrors.ErrManagementConflict)
+	}), mg.ErrManagementConflict)
 }
 
 func seedSessionEvents(t *testing.T, ctx context.Context, s *Store, id string, n int) {
@@ -148,7 +147,7 @@ func TestHistoryPageBeyond200(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Items, 100)
 	_, err = s.History(ctx, id, 0, -1, nil)
-	require.ErrorIs(t, err, agentErrors.ErrManagementInvalid)
+	require.ErrorIs(t, err, mg.ErrManagementInvalid)
 }
 
 func TestListWithoutLimitReturnsEveryRow(t *testing.T) {
@@ -171,5 +170,5 @@ func TestListWithoutLimitReturnsEveryRow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, docs, total, "the former 10001 cap must be gone")
 	_, err = s.List(ctx, "agents", sel(-1))
-	require.ErrorIs(t, err, agentErrors.ErrManagementInvalid)
+	require.ErrorIs(t, err, mg.ErrManagementInvalid)
 }

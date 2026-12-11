@@ -31,7 +31,7 @@ bash scripts/with-local-modules.sh go -C management run ./examples/host -migrate
 
 `-migrate` 显式初始化管理表、执行日志表和案例退款表；构造器不隐式建表。案例断言批准退款只执行一次、重复提交复用 Task、Token 为 10、旧 Session/Fork 绑定 v1、新 Session 绑定 v2。8 组黑盒案例由 examples/host/test_cases.py 驱动真实 TCP HTTP 并查询数据库核对。
 
-宿主认证通过 Authorization Bearer local-demo；生产接入必须替换可信身份和 Authorizer。所有创建/命令使用 Idempotency-Key，修订更新使用 expected_revision。领域错误改为核心 `errors.ErrManagement*`；JSON 类型与编解码采用核心 `codec/json`。
+宿主认证通过 Authorization Bearer local-demo；生产接入必须替换可信身份和 Authorizer。所有创建/命令使用 Idempotency-Key，修订更新使用 expected_revision。领域错误使用核心 `management.ErrManagement*`；JSON 类型与编解码采用核心 `codec/json`。
 
 未设置 DSN 的测试跳过不构成持久验收；数据库重启和同步提交故障测试只允许在指定专用容器执行。原 pgstore 相对开发绑定仍保留在扩展模块，不进入核心依赖图。
 

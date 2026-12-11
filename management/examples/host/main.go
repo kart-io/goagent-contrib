@@ -15,7 +15,6 @@ import (
 	"github.com/kart-io/goagent/builder"
 	"github.com/kart-io/goagent/codec/json"
 	"github.com/kart-io/goagent/constants"
-	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/llm"
 	mg "github.com/kart-io/goagent/management"
@@ -69,25 +68,25 @@ func (m *model) CompleteToolsStream(_ context.Context, r *llm.CompletionRequest,
 func factory(pool *pgxpool.Pool) mg.Factory {
 	return adapters.NativeFactory{Check: func(_ context.Context, v mg.Version) error {
 		if v.ImplementationVersion != "demo-v1" && v.ImplementationVersion != "demo-v2" {
-			return agentErrors.ErrManagementUnsupported
+			return mg.ErrManagementUnsupported
 		}
 		return nil
-	}, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, ap tools.Approver) (*builder.SimpleAgentBuilder, func(context.Context) error, error) {
+	}, BuildAgent: func(ctx context.Context, v mg.Version, r mg.Resources, ap tools.Approver) (builder.Spec, func(context.Context) error, error) {
 		registry := tools.NewRegistry()
 		err := registry.Register(tools.NewBaseTool("refund", "退款50元", `{"type":"object","properties":{"amount":{"type":"integer"}},"required":["amount"],"additionalProperties":false}`, func(ctx context.Context, in *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 			_, err := pool.Exec(ctx, `INSERT INTO demo_management_refunds(execution_key,tenant_id,task_id,amount) VALUES($1,$2,$3,50) ON CONFLICT(execution_key) DO NOTHING`, in.ExecutionKey, r.Task.TenantID, r.Task.ID)
 			return &interfaces.ToolOutput{Success: err == nil, Result: "50元退款凭证"}, err
 		}))
 		if err != nil {
-			return nil, nil, err
+			return builder.Spec{}, nil, err
 		}
-		dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreHook{func(context.Context, *tools.Call) (tools.PreDecision, error) {
+		dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{Pipeline: &tools.Pipeline{Pre: []tools.PreRule{{Spec: tools.HookSpec{Name: "refund-approval"}, Hook: func(context.Context, *tools.Call) (tools.PreDecision, error) {
 			return tools.PreDecision{Kind: tools.PreAsk, Feedback: "50元退款需要人工审批"}, nil
-		}}, Approver: ap}})
+		}}}, Approver: ap}})
 		if err != nil {
-			return nil, nil, err
+			return builder.Spec{}, nil, err
 		}
-		return builder.NewSimpleBuilder(&model{version: v.Version}).WithTools(dispatcher.Tools()...).WithMaxIterations(4), nil, nil
+		return builder.Spec{Client: &model{version: v.Version}, Tools: dispatcher.Tools(), Loop: builder.LoopConfig{MaxIterations: 4}}, nil, nil
 	}}
 }
 func main() {
@@ -164,7 +163,7 @@ func run() (runErr error) {
 	}
 	handler, err := httpapi.New(service, httpapi.Config{ActorFromRequest: func(r *http.Request) (mg.Actor, error) {
 		if r.Header.Get("Authorization") != "Bearer "+token {
-			return mg.Actor{}, agentErrors.ErrManagementUnauthenticated
+			return mg.Actor{}, mg.ErrManagementUnauthenticated
 		}
 		return actor, nil
 	}})

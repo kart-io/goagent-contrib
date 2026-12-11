@@ -6,14 +6,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kart-io/goagent/codec/json"
-	agentErrors "github.com/kart-io/goagent/errors"
 	mg "github.com/kart-io/goagent/management"
 )
 
 // RecordReconciliation implements management.ReconciliationStore.
 func (s *Store) RecordReconciliation(ctx context.Context, r mg.Reconciliation) error {
 	if r.ID == "" || r.TenantID == "" {
-		return agentErrors.ErrManagementInvalid
+		return mg.ErrManagementInvalid
 	}
 	r = mg.NormalizeReconciliation(r)
 	refs, err := json.Marshal(r.OperationRefs)
@@ -30,7 +29,7 @@ func (s *Store) RecordReconciliation(ctx context.Context, r mg.Reconciliation) e
 		return err
 	}
 	if !mg.SameReconciliation(stored, r) {
-		return agentErrors.ErrManagementConflict
+		return mg.ErrManagementConflict
 	}
 	return nil
 }
@@ -42,7 +41,7 @@ func (s *Store) Lookup(ctx context.Context, a mg.Actor, id string) (r mg.Reconci
 	err = s.pool.QueryRow(ctx, `SELECT id,tenant_id,task_id,version_hash,evidence_hash,resolution,verified_by,verified_at,operation_refs FROM mg_reconciliations WHERE tenant_id=$1 AND id=$2`, a.TenantID, id).
 		Scan(&r.ID, &r.TenantID, &r.TaskID, &r.VersionHash, &r.EvidenceHash, &r.Resolution, &r.VerifiedBy, &r.VerifiedAt, &refs)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return mg.Reconciliation{}, agentErrors.ErrManagementNotFound
+		return mg.Reconciliation{}, mg.ErrManagementNotFound
 	}
 	if err != nil {
 		return mg.Reconciliation{}, err

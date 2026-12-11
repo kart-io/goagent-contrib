@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
-	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/core/durable"
 )
 
 // 续约间隔远长于用例，并发时序仅由测试中的事务决定。
@@ -93,7 +93,7 @@ func TestLockCancellationDuringAdvisoryWait(t *testing.T) {
 					t.Fatal("取消后仍等待 advisory 锁或无必要的补偿")
 				}
 				require.Nil(t, unlock)
-				require.ErrorIs(t, lockErr, agentErrors.ErrLockUnavailable)
+				require.ErrorIs(t, lockErr, durable.ErrLockUnavailable)
 				require.ErrorIs(t, lockErr, wantErr)
 				require.NoError(t, tx.Commit(ctx))
 				requireNoLockState(t, pool)
@@ -161,7 +161,7 @@ func TestLockCancelledAfterCommit(t *testing.T) {
 			}
 			require.ErrorIs(t, caller.Err(), context.Canceled)
 			require.Nil(t, unlock)
-			require.ErrorIs(t, err, agentErrors.ErrLockUnavailable)
+			require.ErrorIs(t, err, durable.ErrLockUnavailable)
 			require.ErrorIs(t, err, context.Canceled)
 			require.False(t, armed.Load(), "故障必须发生在发出 COMMIT 后")
 			requireNoLockState(t, observer)

@@ -12,7 +12,6 @@ import (
 	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/durable/leasestore"
 	"github.com/kart-io/goagent/core/session"
-	agentErrors "github.com/kart-io/goagent/errors"
 )
 
 func isolationPool(t *testing.T, dsn, schema, isolation string) *pgxpool.Pool {
@@ -71,7 +70,7 @@ func TestSaveRejectsTombstoneAfterScopeWait(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, tx.Commit(ctx))
 				<-done
-				require.ErrorIs(t, saveErr, agentErrors.ErrScopeRemoved)
+				require.ErrorIs(t, saveErr, durable.ErrScopeRemoved)
 				for _, id := range []string{"a", "z"} {
 					var raw []byte
 					require.NoError(t, observer.QueryRow(ctx, `SELECT data FROM goagent_durable_snapshot WHERE ns=$1 AND id=$2`, scopeNS("tenant"), id).Scan(&raw))
@@ -196,7 +195,7 @@ func TestSessionWritesAfterRowWait(t *testing.T) {
 					require.NoError(t, err)
 					require.Len(t, events, 2, "复制获锁后完整的已提交前缀")
 				} else {
-					require.ErrorIs(t, writeErr, agentErrors.ErrSessionConflict)
+					require.ErrorIs(t, writeErr, session.ErrSessionConflict)
 				}
 				events, err := s.Read(ctx, "session", 0)
 				require.NoError(t, err)

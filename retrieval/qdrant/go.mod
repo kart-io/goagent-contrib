@@ -5,15 +5,17 @@ go 1.27.0
 require (
 	github.com/google/uuid v1.6.0
 	github.com/kart-io/goagent v0.68.0
-	github.com/kart-io/goagent-contrib/retrieval v0.4.1-0.20261107151427-7637a02d2a30
+	github.com/kart-io/goagent-contrib/retrieval v0.5.0
 	github.com/qdrant/go-client v1.16.0
 	github.com/stretchr/testify v1.12.1
 )
 
 require (
+	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/gofrs/flock v0.13.2 // indirect
 	github.com/sashabaranov/go-openai v1.44.0 // indirect
-	go.uber.org/multierr v1.10.0 // indirect
-	go.uber.org/zap v1.28.0 // indirect
+	go.opentelemetry.io/otel v1.47.0 // indirect
+	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect

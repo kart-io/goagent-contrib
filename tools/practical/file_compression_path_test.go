@@ -31,6 +31,16 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 	slip := filepath.Join(base, "slip.zip")
 	writeZip(t, slip, map[string]string{"../evil.txt": "evil"})
 
+	// 解压目录内预置指向根目录外的链接，条目名本身合法，只有解析落点才能拦住。
+	pre := filepath.Join(base, "pre")
+	require.NoError(t, os.MkdirAll(pre, 0o755))
+	require.NoError(t, os.Symlink(outside, filepath.Join(pre, "ol")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(pre, "sec")))
+	viaDirLink := filepath.Join(base, "via_dir.zip")
+	writeZip(t, viaDirLink, map[string]string{"ol/pwn": "pwn"})
+	viaFileLink := filepath.Join(base, "via_file.zip")
+	writeZip(t, viaFileLink, map[string]string{"sec": "overwritten"})
+
 	tests := []struct {
 		name    string
 		args    map[string]interface{}
@@ -52,6 +62,16 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 			created: filepath.Join(base, "evil.txt"),
 		},
 		{
+			name:    "解压目录内的目录链接把条目带出根目录",
+			args:    map[string]interface{}{"operation": "decompress", "path": viaDirLink, "destination": pre},
+			created: filepath.Join(outside, "pwn"),
+		},
+		{
+			name:    "解压目录内的文件链接把条目写到根目录外",
+			args:    map[string]interface{}{"operation": "decompress", "path": viaFileLink, "destination": pre},
+			created: "",
+		},
+		{
 			name:    "打包目录时跟随链接读到根目录外",
 			args:    map[string]interface{}{"operation": "compress", "path": leakDir, "destination": filepath.Join(base, "leak.zip"), "options": map[string]interface{}{"compression": "zip"}},
 			created: "",
@@ -67,8 +87,43 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 				require.NoFileExists(t, tt.created)
 				require.NoDirExists(t, tt.created)
 			}
+			secret, err := os.ReadFile(filepath.Join(outside, "secret"))
+			require.NoError(t, err)
+			require.Equal(t, "TOPSECRET", string(secret))
 		})
 	}
+
+	// 归档里的权限位不可信：无权限目录会让后续条目与整棵根目录的递归 list/search 失败。
+	t.Run("归档条目的权限位不照搬", func(t *testing.T) {
+		archive := filepath.Join(base, "mode.zip")
+		f, err := os.Create(archive)
+		require.NoError(t, err)
+		zw := zip.NewWriter(f)
+		dh := &zip.FileHeader{Name: "d/"}
+		dh.SetMode(os.ModeDir)
+		_, err = zw.CreateHeader(dh)
+		require.NoError(t, err)
+		fh := &zip.FileHeader{Name: "d/f"}
+		fh.SetMode(0o4777)
+		w, err := zw.CreateHeader(fh)
+		require.NoError(t, err)
+		_, err = w.Write([]byte("f"))
+		require.NoError(t, err)
+		require.NoError(t, zw.Close())
+		require.NoError(t, f.Close())
+
+		dst := filepath.Join(base, "mode")
+		_, err = tool.Execute(context.Background(), &interfaces.ToolInput{Args: map[string]interface{}{
+			"operation": "decompress", "path": archive, "destination": dst,
+		}})
+		require.NoError(t, err)
+		di, err := os.Stat(filepath.Join(dst, "d"))
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o755), di.Mode().Perm())
+		fi, err := os.Stat(filepath.Join(dst, "d", "f"))
+		require.NoError(t, err)
+		require.Zero(t, fi.Mode()&(os.ModeSetuid|0o111))
+	})
 
 	t.Run("根目录内打包再解压", func(t *testing.T) {
 		archive := filepath.Join(base, "pkg.zip")

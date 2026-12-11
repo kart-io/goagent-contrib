@@ -453,7 +453,7 @@ func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) err
 	}
 
 	if file.FileInfo().IsDir() {
-		return os.MkdirAll(path, file.Mode())
+		return os.MkdirAll(path, 0o755)
 	}
 
 	// 打开 zip 中的文件
@@ -464,7 +464,7 @@ func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) err
 	defer utils.CloseQuietly(fileReader)
 
 	// 创建目标文件
-	targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, file.Mode())
+	targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, file.Mode().Perm()&0o666)
 	if err != nil {
 		return err
 	}

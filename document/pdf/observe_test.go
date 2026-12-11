@@ -20,7 +20,7 @@ type eventLog struct{ events []observe.Event }
 
 func (l *eventLog) Observe(_ context.Context, e observe.Event) { l.events = append(l.events, e) }
 
-// Load 与 LoadByPage 失败时发出 pdf 加载事件，事件不携带远程地址或本地路径。
+// Load 与 LoadByPage 失败时分别发出 pdf、pdf_pages 加载事件，事件不携带远程地址或本地路径。
 func TestPDFLoaderObserveEvents(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	t.Cleanup(server.Close)
@@ -36,6 +36,8 @@ func TestPDFLoaderObserveEvents(t *testing.T) {
 			return err
 		},
 	}
+	// 两个入口的事件路径不同，观察者才能区分整篇加载与按页加载。
+	paths := map[string]string{"Load": "pdf", "LoadByPage": "pdf_pages"}
 	for name, load := range loads {
 		for _, source := range []string{remote, local} {
 			t.Run(name+" "+source, func(t *testing.T) {
@@ -48,7 +50,7 @@ func TestPDFLoaderObserveEvents(t *testing.T) {
 				require.Len(t, log.events, 2)
 				assert.Equal(t, "document_loader_start", log.events[0].Type)
 				assert.Equal(t, "document_loader_error", log.events[1].Type)
-				assert.Equal(t, "pdf", log.events[1].Path)
+				assert.Equal(t, paths[name], log.events[1].Path)
 				dump := fmt.Sprintf("%+v", log.events)
 				for _, leak := range []string{"127.0.0.1", "user:pass", "token", local} {
 					assert.NotContains(t, dump, leak)

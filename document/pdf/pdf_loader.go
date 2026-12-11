@@ -111,7 +111,7 @@ func (l *PDFLoader) LoadAndSplit(ctx context.Context, splitter document.TextSpli
 //
 // 返回每页作为单独的文档
 func (l *PDFLoader) LoadByPage(ctx context.Context) (_ []*interfaces.Document, err error) {
-	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf"})
+	ctx, end := observe.Start(ctx, observe.Event{Type: document.EventTypeLoader, Path: "pdf_pages"})
 	defer func() {
 		if v := recover(); v != nil {
 			end(errors.NewPanicError("PDF 加载器", v), false)

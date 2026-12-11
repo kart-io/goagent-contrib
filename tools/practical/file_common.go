@@ -60,6 +60,13 @@ type fileOptions struct {
 
 // validatePath 验证路径安全性
 func validatePath(config *FileToolConfig, path string) error {
+	// 校验先词法清理再解析链接，内核却先跟随链接再取父目录，link/.. 两边落点不同，只能整体拒绝。
+	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
+		if seg == ".." {
+			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q must not contain '..'", path)
+		}
+	}
+
 	// 按符号链接解析后的真实位置判断，否则根目录内的链接可把访问带到根目录外。
 	realPath, err := resolvePath(path)
 	if err != nil {
@@ -111,7 +118,7 @@ func validatePath(config *FileToolConfig, path string) error {
 func within(absPath, root string) (bool, error) {
 	absRoot, err := resolvePath(root)
 	if err != nil {
-		return false, err
+		return false, agentErrors.Wrapf(err, agentErrors.KindPermissionDenied, "cannot resolve path %q", root)
 	}
 	rel, err := filepath.Rel(absRoot, absPath)
 	if err != nil {

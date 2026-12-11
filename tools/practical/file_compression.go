@@ -176,6 +176,9 @@ func (t *FileCompressionTool) compressFile(ctx context.Context, params *filePara
 			outputPath = params.Path + ".zip"
 		}
 	}
+	if err := validatePath(t.config, outputPath); err != nil {
+		return nil, err
+	}
 
 	switch compression {
 	case "gzip":
@@ -293,6 +296,13 @@ func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) 
 
 // addFileToZip 将单个文件添加到 zip 归档中
 func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, info os.FileInfo, baseDir string) error {
+	// 打包时 os.Open 会跟随链接，子项链接须与入口路径一样受根目录约束。
+	if info.Mode()&os.ModeSymlink != 0 {
+		if err := validatePath(t.config, path); err != nil {
+			return err
+		}
+	}
+
 	// 创建头部
 	header, err := zip.FileInfoHeader(info)
 	if err != nil {
@@ -342,6 +352,9 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	outputPath := params.Destination
 	if outputPath == "" {
 		outputPath = strings.TrimSuffix(params.Path, filepath.Ext(params.Path))
+	}
+	if err := validatePath(t.config, outputPath); err != nil {
+		return nil, err
 	}
 
 	switch compression {
@@ -430,7 +443,14 @@ func (t *FileCompressionTool) decompressZip(src, dst string) (interface{}, error
 
 // extractZipFile 解压单个 zip 文件条目
 func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) error {
+	if !filepath.IsLocal(file.Name) {
+		return agentErrors.Newf(agentErrors.KindPermissionDenied, "zip entry %q escapes destination", file.Name)
+	}
 	path := filepath.Join(destDir, file.Name)
+	// 解压目录内已有的链接也可能把条目带出根目录。
+	if err := validatePath(t.config, path); err != nil {
+		return err
+	}
 
 	if file.FileInfo().IsDir() {
 		return os.MkdirAll(path, file.Mode())

@@ -323,7 +323,10 @@ func (t *FileManagementTool) listDirectory(ctx context.Context, params *filePara
 		}
 
 		for _, entry := range entries {
-			info, _ := entry.Info()
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
 			files = append(files, map[string]interface{}{
 				"path":     filepath.Join(params.Path, entry.Name()),
 				"name":     entry.Name(),

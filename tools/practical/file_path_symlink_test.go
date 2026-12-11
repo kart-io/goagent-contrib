@@ -15,17 +15,18 @@ func TestValidatePathSymlinks(t *testing.T) {
 	base := filepath.Join(dir, "base")
 	outside := filepath.Join(dir, "outside")
 	forbidden := filepath.Join(dir, "secret")
-	for _, d := range []string{base, outside, forbidden, filepath.Join(base, "real")} {
+	for _, d := range []string{base, outside, forbidden, filepath.Join(base, "real"), filepath.Join(outside, "deep")} {
 		require.NoError(t, os.MkdirAll(d, 0o755))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "x.txt"), []byte("x"), 0o600))
 	links := map[string]string{
-		filepath.Join(base, "out"):       outside,
-		filepath.Join(base, "out.txt"):   filepath.Join(outside, "x.txt"),
-		filepath.Join(base, "in"):        filepath.Join(base, "real"),
-		filepath.Join(base, "dangle"):    filepath.Join(outside, "missing.txt"),
-		filepath.Join(dir, "baselink"):   base,
-		filepath.Join(outside, "toforb"): forbidden,
+		filepath.Join(base, "out"):        outside,
+		filepath.Join(base, "out.txt"):    filepath.Join(outside, "x.txt"),
+		filepath.Join(base, "in"):         filepath.Join(base, "real"),
+		filepath.Join(base, "dangle"):     filepath.Join(outside, "missing.txt"),
+		filepath.Join(dir, "baselink"):    base,
+		filepath.Join(outside, "toforb"):  forbidden,
+		filepath.Join(base, "real", "up"): filepath.Join(outside, "deep"),
 	}
 	for link, target := range links {
 		require.NoError(t, os.Symlink(target, link))
@@ -45,6 +46,9 @@ func TestValidatePathSymlinks(t *testing.T) {
 		{"根目录本身是链接", FileToolConfig{BasePath: filepath.Join(dir, "baselink")}, filepath.Join(base, "real", "a.txt"), true},
 		{"经链接进入禁止目录", FileToolConfig{ForbiddenPaths: []string{forbidden}}, filepath.Join(outside, "toforb", "k"), false},
 		{"根目录内尚不存在的文件", FileToolConfig{BasePath: base}, filepath.Join(base, "new", "a.txt"), true},
+		// 不能用 filepath.Join 拼：它会先把 up/.. 词法抵消，而内核是先跟随 up 再取父目录。
+		{"链接后接 .. 落到根目录外", FileToolConfig{BasePath: base}, base + "/real/up/../x.txt", false},
+		{"不含链接的 .. 同样拒绝", FileToolConfig{BasePath: base}, base + "/real/../a.txt", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

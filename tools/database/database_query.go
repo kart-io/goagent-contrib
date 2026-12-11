@@ -3,7 +3,10 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
@@ -325,7 +328,7 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 				"component", "database_query_tool",
 				"operation", "getConnection")
 		}
-		return nil, agentErrors.Wrap(err, agentErrors.KindUnavailable, "ping database")
+		return nil, agentErrors.Wrap(err, pingErrorKind(err), "ping database")
 	}
 
 	// Store connection if ID provided
@@ -334,6 +337,15 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 	}
 
 	return db, nil
+}
+
+// pingErrorKind 区分 Ping 失败的原因：网络不通或超时可重试；其余（凭据、DSN、库不存在等）来自工具参数，重试无用。
+func pingErrorKind(err error) agentErrors.Kind {
+	var netErr net.Error
+	if errors.As(err, &netErr) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, driver.ErrBadConn) {
+		return agentErrors.KindUnavailable
+	}
+	return agentErrors.KindInvalidInput
 }
 
 // executeQuery executes a SELECT query

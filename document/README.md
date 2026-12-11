@@ -517,7 +517,7 @@ func (l *CachedLoader) Load(ctx context.Context) ([]*retrieval.Document, error) 
 
 ### 4. 监控和调试
 
-加载器的 `Load` 与 `LoadAndSplit` 通过 `core/observe` 发出 `document_loader_start`、`document_loader_end` 或 `document_loader_error` 事件。`Path` 为加载器名称（如 `text`、`load_and_split/text`），事件不携带文件路径或 URL；分割器不发事件。
+加载器的 `Load` 与 `LoadAndSplit` 通过 `core/observe` 发出 `document_loader_start`、`document_loader_end` 或 `document_loader_error` 事件。`Path` 为加载器名称（如 `text`、`load_and_split/text`），事件不携带文件路径或 URL；分割器不发事件。PDF 的 `LoadByPage` 路径为 `pdf_pages`。加载过程 panic 时记为 `document_loader_error`（`ErrorKind` 为 `panic`），panic 照常向上抛出。
 
 ```go
 import "github.com/kart-io/goagent/core/observe"

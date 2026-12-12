@@ -42,8 +42,8 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
-github.com/kart-io/goagent v0.68.0 h1:FHTidnS6OyGVZFU/JWDWAViHbfaYEqBlYcAfNXj8tkc=
-github.com/kart-io/goagent v0.68.0/go.mod h1:oBzhvgsSQZR58YG3GTX3AzqbWW5oIUoXdF1fYnQjb4M=
+github.com/kart-io/goagent v0.72.0 h1:vIAsIW7zaKcjJOwG6ar+RY4+W+gTYZtiLDEOFeLW1tc=
+github.com/kart-io/goagent v0.72.0/go.mod h1:oBzhvgsSQZR58YG3GTX3AzqbWW5oIUoXdF1fYnQjb4M=
 github.com/kart-io/goagent-contrib/retrieval v0.5.0 h1:ZUCG5CcPGNixBTtZZ0n4RFDesyzyRHWdEn5fr37ExEM=
 github.com/kart-io/goagent-contrib/retrieval v0.5.0/go.mod h1:jvl6GehiNtyRqfqjWRXzyasOHLKOYOVfF+I5FiIwKBg=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=

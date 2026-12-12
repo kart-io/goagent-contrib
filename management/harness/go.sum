@@ -38,8 +38,8 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
-github.com/kart-io/goagent v0.68.0 h1:FHTidnS6OyGVZFU/JWDWAViHbfaYEqBlYcAfNXj8tkc=
-github.com/kart-io/goagent v0.68.0/go.mod h1:oBzhvgsSQZR58YG3GTX3AzqbWW5oIUoXdF1fYnQjb4M=
+github.com/kart-io/goagent v0.72.0 h1:vIAsIW7zaKcjJOwG6ar+RY4+W+gTYZtiLDEOFeLW1tc=
+github.com/kart-io/goagent v0.72.0/go.mod h1:oBzhvgsSQZR58YG3GTX3AzqbWW5oIUoXdF1fYnQjb4M=
 github.com/kart-io/goagent-harness v0.0.0-20261211083442-097c81afe292 h1:BdLxWyS3thPb9uaKAvuUJ4aR6VrW5ZNGw0C+Nr/u8bI=
 github.com/kart-io/goagent-harness v0.0.0-20261211083442-097c81afe292/go.mod h1:4/QYfWdtJN2vb+WgkEc6iQoT8jdjb7E7trchDd4463I=
 github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=

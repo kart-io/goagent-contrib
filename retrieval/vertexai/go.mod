@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	cloud.google.com/go/aiplatform v1.90.0
-	github.com/kart-io/goagent v0.68.0
+	github.com/kart-io/goagent v0.72.0
 	github.com/kart-io/goagent-contrib/retrieval v0.5.0
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/api v0.256.0

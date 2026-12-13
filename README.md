@@ -20,6 +20,7 @@
 | [`document/pdf`](document/pdf) | PDF 加载器 | ledongthuc/pdf |
 | [`tools/practical`](tools/practical) | 文件读写/管理/压缩/监听、API 调用、网页抓取工具（`interfaces.Tool`） | resty、goquery |
 | [`tools/database`](tools/database) | 数据库查询工具 | MySQL、PostgreSQL、SQLite（cgo）驱动 |
+| [`tools/search`](tools/search) | Web 搜索后端（Tavily、Brave Search、SerpAPI、SearXNG），实现 `goagent/tools/search.SearchEngine` | —（标准库 `net/http`） |
 
 `retrieval`、`document`、`tools/practical`、`tools/database` 迁自 goagent v0.16.1（goagent v0.17.0 起删除），行为与原包一致；拆分后的差异：Cohere 与 Vertex AI 嵌入器须空导入对应子包才能经 `retrieval.NewEmbedder` 创建，PDF 加载器的包名为 `pdf`。
 

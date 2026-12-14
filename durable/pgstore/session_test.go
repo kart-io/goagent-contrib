@@ -117,7 +117,7 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 			return nil, ctx.Err()
 		}
 		return &interfaces.ToolOutput{Success: true, Result: "found"}, nil
-	})
+	}).WithMetadata(interfaces.ToolMetadata{ReadOnly: true})
 	run := func(ctx context.Context, store *SessionStore, model *toolModel) (string, error) {
 		reg := tools.NewRegistry()
 		require.NoError(t, reg.Register(tool))

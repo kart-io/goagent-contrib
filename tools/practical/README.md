@@ -80,7 +80,7 @@ func main() {
 
 ## api_caller
 
-发起 HTTP 请求，`url` 必填，其余参数有 `method`、`headers`、`params`、`body`、`auth`、`retry`、`cache`、`follow_redirects`。参数定义里还有 `timeout`，但目前不生效，请求超时固定为 30 秒。
+发起 HTTP 请求，`url` 必填，只接受带主机名的 `http`、`https` 地址，其他地址不发请求、直接按输入错误返回。其余参数有 `method`、`headers`、`params`、`body`、`auth`、`retry`、`cache`、`follow_redirects`。参数定义里还有 `timeout`，但目前不生效，请求超时固定为 30 秒。
 
 ```go
 caller := practical.NewAPICallerTool()
@@ -100,7 +100,7 @@ output, err := caller.Execute(ctx, &interfaces.ToolInput{
 - 认证：`auth.type` 与 `auth.credentials` 的字段对应为 `basic`（`username`、`password`）、`bearer`（`token`）、`api_key`（`key`，另有 `location`、`name`）、`oauth2`（`access_token`，只是把它作为 Bearer 令牌发送，不做 OAuth 流程）。
 - 限流：每个工具实例每分钟最多 100 次调用，超出返回 `KindRateLimited` 错误。
 - 重试：网络错误和 5xx 响应会重试，对 `POST`、`PUT`、`DELETE`、`PATCH` 也一样，接口不幂等时可能重复提交。
-- 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟；命中时结果里 `cached` 为 `true`。缓存键只由 `url` 和 `params` 组成，不区分 `headers` 和 `auth`，用不同凭据请求同一地址会拿到同一份缓存。
+- 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟，满了先淘汰最早写入的；命中时结果里 `cached` 为 `true`。缓存键只由 `url` 和 `params` 组成，不区分 `headers` 和 `auth`，用不同凭据请求同一地址会拿到同一份缓存。命中的结果之间共用 `headers` 和 `body`，要修改先复制。
 
 这个工具能发写请求，所以没有声明只读；它的输出也没有标为不可信。用它访问不受宿主控制的接口时，宿主需要自己决定如何对待返回内容。
 

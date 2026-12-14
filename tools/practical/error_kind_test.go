@@ -116,6 +116,31 @@ func TestToolErrorKindsAndMessages(t *testing.T) {
 			contains: []string{`"rar"`},
 		},
 		{
+			name: "api_caller 非法 URL 归 InvalidInput 且不泄漏 query 凭据",
+			call: func() error {
+				return run(NewAPICallerTool(), map[string]interface{}{"url": "http://a b/?key=SECRETKEY"})
+			},
+			kind:     agentErrors.KindInvalidInput,
+			contains: []string{"invalid URL", "invalid character"},
+			absent:   []string{"SECRETKEY"},
+		},
+		{
+			name: "api_caller 只接受 HTTP(S) 地址",
+			call: func() error {
+				return run(NewAPICallerTool(), map[string]interface{}{"url": "file:///etc/hostname"})
+			},
+			kind:     agentErrors.KindInvalidInput,
+			contains: []string{"only HTTP(S) URLs are supported"},
+		},
+		{
+			name: "api_caller 地址缺主机名",
+			call: func() error {
+				return run(NewAPICallerTool(), map[string]interface{}{"url": "http:///v1"})
+			},
+			kind:     agentErrors.KindInvalidInput,
+			contains: []string{"URL has no host"},
+		},
+		{
 			name: "限流归 RateLimited",
 			call: func() error {
 				tool := NewAPICallerTool()

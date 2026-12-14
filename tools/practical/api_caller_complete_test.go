@@ -659,6 +659,74 @@ func TestResponseCache_Eviction(t *testing.T) {
 	}
 }
 
+func TestResponseCache_StaysWithinCapacity(t *testing.T) {
+	tests := []struct {
+		name    string
+		ttl     time.Duration
+		run     func(c *ResponseCache)
+		present []string
+		absent  []string
+	}{
+		{
+			name: "重复写同一个键不占多个名额",
+			ttl:  time.Minute,
+			run: func(c *ResponseCache) {
+				for _, k := range []string{"a", "a", "a", "b", "c", "d"} {
+					c.Set(k, k)
+				}
+			},
+			present: []string{"c", "d"},
+			absent:  []string{"a", "b"},
+		},
+		{
+			name: "重写过的键排到最后才淘汰",
+			ttl:  time.Minute,
+			run: func(c *ResponseCache) {
+				for _, k := range []string{"a", "b", "a", "c"} {
+					c.Set(k, k)
+				}
+			},
+			present: []string{"a", "c"},
+			absent:  []string{"b"},
+		},
+		{
+			name: "过期条目读掉后不再占名额",
+			ttl:  time.Nanosecond,
+			run: func(c *ResponseCache) {
+				c.Set("a", "a")
+				c.Set("b", "b")
+				time.Sleep(time.Millisecond)
+				c.Get("a")
+				c.Get("b")
+				c.ttl = time.Minute
+				c.Set("c", "c")
+				c.Set("d", "d")
+			},
+			present: []string{"c", "d"},
+			absent:  []string{"a", "b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cache := NewResponseCache(2, tt.ttl)
+			tt.run(cache)
+			for _, k := range tt.present {
+				if cache.Get(k) == nil {
+					t.Errorf("%s 应该还在", k)
+				}
+			}
+			for _, k := range tt.absent {
+				if cache.Get(k) != nil {
+					t.Errorf("%s 应该已经不在", k)
+				}
+			}
+			if len(cache.entries) > 2 || len(cache.eviction) != len(cache.entries) {
+				t.Errorf("条目 %d 个、淘汰队列 %d 个，容量 2", len(cache.entries), len(cache.eviction))
+			}
+		})
+	}
+}
+
 // TestAPICallerTool_Execute_Invoke 测试 Invoke 方法
 func TestAPICallerTool_Execute_Invoke(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -103,8 +103,8 @@ import (
     "context"
     "fmt"
 
-    "github.com/kart-io/goagent/interfaces"
     "github.com/kart-io/goagent-contrib/tools/database"
+    "github.com/kart-io/goagent/interfaces"
 )
 
 func main() {

@@ -38,6 +38,12 @@ func (t *FileReadTool) Name() string {
 	return "file_read"
 }
 
+// Descriptor 声明只读：读取不改动文件系统，中断后可重跑。
+// 宿主启用结果缓存中间件时会缓存读到的内容，需要新鲜内容就不要给它套缓存。
+func (t *FileReadTool) Descriptor() interfaces.ToolMetadata {
+	return interfaces.ToolMetadata{ReadOnly: true}
+}
+
 // Description 返回工具描述
 func (t *FileReadTool) Description() string {
 	return "Read files, parse structured formats (JSON/YAML/CSV), get file info, and analyze file content"

@@ -121,7 +121,8 @@ func (t *FileManagementTool) Execute(ctx context.Context, input *interfaces.Tool
 	}
 
 	return &interfaces.ToolOutput{
-		Result: result,
+		Result:  result,
+		Success: true,
 	}, nil
 }
 

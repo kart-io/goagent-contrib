@@ -112,7 +112,8 @@ func (t *FileCompressionTool) Execute(ctx context.Context, input *interfaces.Too
 	}
 
 	return &interfaces.ToolOutput{
-		Result: result,
+		Result:  result,
+		Success: true,
 	}, nil
 }
 

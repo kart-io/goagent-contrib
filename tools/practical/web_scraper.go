@@ -171,7 +171,8 @@ func (t *WebScraperTool) Execute(ctx context.Context, input *interfaces.ToolInpu
 	}
 
 	return &interfaces.ToolOutput{
-		Result: result,
+		Result:  result,
+		Success: true,
 	}, nil
 }
 

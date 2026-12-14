@@ -113,7 +113,8 @@ func (t *FileWriteTool) Execute(ctx context.Context, input *interfaces.ToolInput
 	}
 
 	return &interfaces.ToolOutput{
-		Result: result,
+		Result:  result,
+		Success: true,
 	}, nil
 }
 

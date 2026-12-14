@@ -171,7 +171,8 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 			result := cached.(map[string]interface{})
 			result["cached"] = true
 			return &interfaces.ToolOutput{
-				Result: result,
+				Result:  result,
+				Success: true,
 			}, nil
 		}
 	}
@@ -203,7 +204,8 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 	}
 
 	return &interfaces.ToolOutput{
-		Result: response,
+		Result:  response,
+		Success: true,
 	}, nil
 }
 

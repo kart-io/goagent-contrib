@@ -52,6 +52,7 @@ type Server struct {
 	kind          func(string) acpsdk.ToolKind
 	fileWrites    chan struct{}
 	terminalCaps  *env.Capabilities
+	localEnv      []string
 }
 
 // NewServer 创建 Server。
@@ -307,4 +308,10 @@ func (c *conn) discard(s *Session) error {
 // WithTerminalCapabilities 由宿主显式声明编辑器终端的实际执行环境。
 func WithTerminalCapabilities(caps env.Capabilities) Option {
 	return func(s *Server) { copy := caps; s.terminalCaps = &copy }
+}
+
+// WithLocalEnv 设置编辑器未提供终端、命令回退到本地执行时额外交给命令的环境变量，重复调用以最后一次为准：KEY=VALUE 直接传入，
+// 只写变量名则从宿主环境透传。不声明时命令只继承 PATH、LANG、LC_ALL、TZ、TMPDIR。
+func WithLocalEnv(vars ...string) Option {
+	return func(s *Server) { s.localEnv = append([]string(nil), vars...) }
 }

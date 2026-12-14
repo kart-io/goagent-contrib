@@ -88,6 +88,33 @@ func TestTerminalEmbeddedInToolCall(t *testing.T) {
 	require.Equal(t, "PASS", last.Content[1].Content.Content.Text.Text)
 }
 
+func TestLocalFallbackEnvironment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("用 sh 验证本地执行")
+	}
+	t.Setenv("ACP_TEST_SECRET", "host-value")
+	cases := []struct {
+		name string
+		opts []Option
+		want string
+	}{
+		{name: "默认不继承宿主变量"},
+		{name: "按变量名透传", opts: []Option{WithLocalEnv("ACP_TEST_SECRET")}, want: "host-value"},
+		{name: "显式赋值", opts: []Option{WithLocalEnv("ACP_TEST_SECRET=explicit")}, want: "explicit"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			seen := make(chan *Session, 1)
+			h := start(t, NewServer(plainFactory(newModel(), seen), tc.opts...), newEditor())
+			h.initialize(t, acpsdk.ClientCapabilities{})
+			h.newSession(t, t.TempDir())
+			res, err := (<-seen).Executor().Run(context.Background(), env.Command{Argv: []string{"sh", "-c", `printf %s "$ACP_TEST_SECRET"`}})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(res.Output))
+		})
+	}
+}
+
 func TestClientExecutorSignalExitCode(t *testing.T) {
 	s, ed, _ := fsSession(t, termCaps)
 	ed.signal = true

@@ -49,6 +49,14 @@ func (t *WebScraperTool) Name() string {
 	return "web_scraper"
 }
 
+// Descriptor declares the tool read-only (it only issues GET requests) and
+// its output untrusted, since page content is outside the host's control.
+// A tainted run can therefore fetch any URL without approval; hosts that
+// need to stop data leaving through URLs should restrict URLs in authorization.
+func (t *WebScraperTool) Descriptor() interfaces.ToolMetadata {
+	return interfaces.ToolMetadata{ReadOnly: true, UntrustedOutput: true}
+}
+
 // Description returns the tool description
 func (t *WebScraperTool) Description() string {
 	return "Scrapes web pages and extracts structured data including text, links, images, and metadata"

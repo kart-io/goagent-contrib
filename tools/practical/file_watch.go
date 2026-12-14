@@ -31,6 +31,12 @@ func (t *FileWatchTool) Name() string {
 	return "file_watch"
 }
 
+// Descriptor 声明只读：监控只轮询文件状态，中断后可重跑。
+// 不要给它套结果缓存中间件，否则之后都返回第一次监控的结果。
+func (t *FileWatchTool) Descriptor() interfaces.ToolMetadata {
+	return interfaces.ToolMetadata{ReadOnly: true}
+}
+
 // Description 返回工具描述
 func (t *FileWatchTool) Description() string {
 	return "Watch file changes and monitor file system events"

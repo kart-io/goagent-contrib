@@ -3,6 +3,8 @@ package practical
 import (
 	"context"
 	"fmt"
+	"maps"
+	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -148,7 +150,8 @@ func (t *APICallerTool) ArgsSchema() string {
 
 // OutputSchema returns the output schema
 
-// Execute makes the API call
+// Execute makes the API call. Cached responses share their headers and body
+// across calls, so treat both as read-only and copy before modifying.
 func (t *APICallerTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error) {
 	params, err := t.parseAPIInput(input.Args)
 	if err != nil {
@@ -168,7 +171,8 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 	if params.Method == shared.MethodGet && params.Cache {
 		cacheKey := t.getCacheKey(params)
 		if cached := t.responseCache.Get(cacheKey); cached != nil {
-			result := cached.(map[string]interface{})
+			// 缓存里的 map 由所有命中共用，改之前先复制
+			result := maps.Clone(cached.(map[string]interface{}))
 			result["cached"] = true
 			return &interfaces.ToolOutput{
 				Result:  result,
@@ -200,7 +204,7 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 	// Cache successful GET responses
 	if params.Method == shared.MethodGet && params.Cache {
 		cacheKey := t.getCacheKey(params)
-		t.responseCache.Set(cacheKey, response)
+		t.responseCache.Set(cacheKey, maps.Clone(response))
 	}
 
 	return &interfaces.ToolOutput{
@@ -259,9 +263,6 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 		queryParams[k] = fmt.Sprint(v)
 	}
 
-	// Track retry attempts using AfterResponse hook
-	attemptCount := 0
-
 	// Execute request
 	var resp *resty.Response
 	var err error
@@ -298,12 +299,6 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 			return r.StatusCode() >= 500
 		})
 	}
-
-	// Add hook to track attempts
-	client.Resty().OnAfterResponse(func(c *resty.Client, r *resty.Response) error {
-		attemptCount++
-		return nil
-	})
 
 	// Create request
 	req := client.R().
@@ -346,10 +341,8 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported HTTP method %q", params.Method)
 	}
 
-	// If attemptCount is still 0 (hook didn't fire), set it to 1
-	if attemptCount == 0 {
-		attemptCount = 1
-	}
+	// resty counts attempts per request; a hook on the shared client would be hit by every concurrent call
+	attemptCount := max(req.Attempt, 1)
 
 	if err != nil {
 		// Return result with attempt count even on error；传输错误文本含带 query 凭据的完整 URL，先脱敏
@@ -533,6 +526,7 @@ type retryConfig struct {
 
 // RateLimiter implements token bucket rate limiting
 type RateLimiter struct {
+	mu       sync.Mutex
 	tokens   int
 	max      int
 	interval time.Duration
@@ -551,6 +545,9 @@ func NewRateLimiter(max int, interval time.Duration) *RateLimiter {
 
 // Allow checks if a request is allowed
 func (r *RateLimiter) Allow() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	// Refill tokens
 	now := time.Now()
 	elapsed := now.Sub(r.lastFill)
@@ -571,6 +568,7 @@ func (r *RateLimiter) Allow() bool {
 
 // ResponseCache implements a simple LRU cache
 type ResponseCache struct {
+	mu       sync.Mutex
 	entries  map[string]*cacheEntry
 	maxSize  int
 	ttl      time.Duration
@@ -594,6 +592,9 @@ func NewResponseCache(maxSize int, ttl time.Duration) *ResponseCache {
 
 // Get retrieves a cached value
 func (c *ResponseCache) Get(key string) interface{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	entry, exists := c.entries[key]
 	if !exists {
 		return nil
@@ -610,6 +611,9 @@ func (c *ResponseCache) Get(key string) interface{} {
 
 // Set stores a value in cache
 func (c *ResponseCache) Set(key string, value interface{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	// Evict oldest if at capacity
 	if len(c.entries) >= c.maxSize && c.entries[key] == nil {
 		oldest := c.eviction[0]

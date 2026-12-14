@@ -72,7 +72,7 @@ func newSession(c *conn, id, cwd string, mcp []acpsdk.McpServer) (*Session, erro
 		}
 		s.exec = &clientExecutor{s: s}
 	} else {
-		s.exec = env.LocalExecutor{Root: cwd}
+		s.exec = env.LocalExecutor{Root: cwd, Env: c.srv.localEnv}
 	}
 	s.calls = newCallTracker()
 	s.pipeline = s.newPipeline()

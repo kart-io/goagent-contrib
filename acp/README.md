@@ -71,7 +71,7 @@ if err := srv.Serve(ctx, os.Stdin, os.Stdout); err != nil {
 - `s.FileSystem()`：客户端须同时声明 `fs.readTextFile` 与 `fs.writeTextFile`，`ReadFile`/`WriteFile` 才经编辑器（缓冲区可见性由客户端实现决定，写入经客户端处理）；只声明其一则全部在本地。存在性、`Stat`、`Walk`、`Remove` 与路径限定始终使用以工作区为根的 `env.LocalFS`。同一 Server 的转发写与删除参与可取消的串行协调，保护版本检查到 RPC 写入；编辑器手动改动、终端、其他 Server 和绕过本接口的 LocalFS 写入不参与，不承诺外部 CAS。只存在于编辑器、未落盘的新缓冲区读不到。
 - 写入会在磁盘上补建缺失的父目录；对不存在的文件使用 `IfVersion` 返回 `env.ErrStale`；目标是目录时报错；`Perm` 非零和非 UTF-8 数据在副作用前返回 errors.ErrUnsupported，不静默忽略权限或损坏二进制。
 - 工作区内的符号链接按解析后的目标路径转发给编辑器，编辑器看到的是目标文件而不是链接路径。
-- `s.Executor()`：客户端声明 terminal 时必须用 WithTerminalCapabilities 显式配置实际环境；模块不猜测执行位置或网络。命令运行中嵌入工具调用；未知终态或取消时 kill 并 wait 确认退出、取得输出，再 release。各回收阶段开始时分别新建独立的 5 秒 context，前一阶段超时不妨碍后续尝试；错误合并返回并保留给 close/Serve。缺少退出码和信号时报错，信号退出码为 -1；未声明 terminal 则 LocalExecutor。创建响应丢失时报告远端状态未知，不自动重试。
+- `s.Executor()`：客户端声明 terminal 时必须用 WithTerminalCapabilities 显式配置实际环境；模块不猜测执行位置或网络。命令运行中嵌入工具调用；未知终态或取消时 kill 并 wait 确认退出、取得输出，再 release。各回收阶段开始时分别新建独立的 5 秒 context，前一阶段超时不妨碍后续尝试；错误合并返回并保留给 close/Serve。缺少退出码和信号时报错，信号退出码为 -1；未声明 terminal 则 LocalExecutor，命令只继承 PATH、LANG、LC_ALL、TZ、TMPDIR，其余变量用 WithLocalEnv 声明（KEY=VALUE，或只写变量名从宿主透传）。创建响应丢失时报告远端状态未知，不自动重试。
 
 ## 编辑器配置（Zed）
 

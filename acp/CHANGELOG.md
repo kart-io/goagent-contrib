@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **破坏性变更**：依赖升级到 goagent v0.75.0。编辑器未声明 terminal 时回退的本地执行器不再把宿主的全部环境变量交给命令，只继承 `PATH`、`LANG`、`LC_ALL`、`TZ`、`TMPDIR`。
+
+### Added
+
+- `WithLocalEnv`：设置本地回退执行器额外交给命令的环境变量，`KEY=VALUE` 直接传入，只写变量名则从宿主环境透传。
+
 ## [0.2.0] - 2026-11-02
 
 ### Changed

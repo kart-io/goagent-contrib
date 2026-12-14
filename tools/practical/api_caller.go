@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -162,6 +164,18 @@ func (t *APICallerTool) Execute(ctx context.Context, input *interfaces.ToolInput
 
 // execute 按已解析的参数执行调用。
 func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interfaces.ToolOutput, error) {
+	// Reject bad URLs up front: the retry condition retries every transport error, including ones that never leave the process
+	parsedURL, err := url.Parse(params.URL)
+	if err != nil {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid URL: %v", agentErrors.RedactURLError(err))
+	}
+	if parsedURL.Scheme != "http" && parsedURL.Scheme != "https" {
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "only HTTP(S) URLs are supported")
+	}
+	if parsedURL.Hostname() == "" {
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "URL has no host")
+	}
+
 	// Check rate limit
 	if !t.rateLimiter.Allow() {
 		return nil, agentErrors.New(agentErrors.KindRateLimited, "rate limit exceeded")
@@ -566,7 +580,7 @@ func (r *RateLimiter) Allow() bool {
 	return false
 }
 
-// ResponseCache implements a simple LRU cache
+// ResponseCache is a bounded FIFO cache with a TTL; reads do not refresh an entry's position
 type ResponseCache struct {
 	mu       sync.Mutex
 	entries  map[string]*cacheEntry
@@ -602,7 +616,7 @@ func (c *ResponseCache) Get(key string) interface{} {
 
 	// Check if expired
 	if time.Since(entry.timestamp) > c.ttl {
-		delete(c.entries, key)
+		c.remove(key)
 		return nil
 	}
 
@@ -614,22 +628,25 @@ func (c *ResponseCache) Set(key string, value interface{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Evict oldest if at capacity
-	if len(c.entries) >= c.maxSize && c.entries[key] == nil {
-		oldest := c.eviction[0]
-		delete(c.entries, oldest)
-		c.eviction = c.eviction[1:]
+	// Drop the key's old slot first so a rewrite moves it to the back of the queue
+	c.remove(key)
+	if len(c.entries) >= c.maxSize && len(c.eviction) > 0 {
+		c.remove(c.eviction[0])
 	}
 
 	c.entries[key] = &cacheEntry{
 		value:     value,
 		timestamp: time.Now(),
 	}
+	c.eviction = append(c.eviction, key)
+}
 
-	// Track for eviction
-	if c.entries[key] != nil {
-		c.eviction = append(c.eviction, key)
+func (c *ResponseCache) remove(key string) {
+	if _, exists := c.entries[key]; !exists {
+		return
 	}
+	delete(c.entries, key)
+	c.eviction = slices.DeleteFunc(c.eviction, func(k string) bool { return k == key })
 }
 
 func min(a, b int) int {

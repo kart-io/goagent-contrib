@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/kart-io/goagent v0.75.0
-	github.com/kart-io/goagent-harness v0.0.0-20261211083442-097c81afe292
+	github.com/kart-io/goagent-harness v0.0.0-20261214063626-450a4a94ac73
 	github.com/stretchr/testify v1.12.1
 )
 

@@ -58,9 +58,9 @@ func main() {
 
 - `ForbiddenPaths`：路径落在其中任一目录内就拒绝。默认是 `/etc`、`/sys`、`/proc`。
 - `BasePath`：非空时，路径必须在这个目录内。默认为空，也就是不限制。
-- `MaxFileSize`：`file_read` 读取的文件大小上限，默认 100MB。
+- `MaxFileSize`：只限制 `file_read` 的 `read` 操作，默认 100MB。`parse` 不受它限制；`info` 和 `analyze` 遇到超过上限的文件会跳过校验和与类型检测。
 
-传 `nil` 等于用 `DefaultFileToolConfig()`。自己构造 `FileToolConfig` 时要设置 `MaxFileSize`，零值会让所有非空文件都因超限被拒绝；从 `DefaultFileToolConfig()` 出发再改字段更稳妥。
+传 `nil` 等于用 `DefaultFileToolConfig()`。自己构造 `FileToolConfig` 时要设置 `MaxFileSize`，零值会让 `read` 把所有非空文件都当作超限拒绝；从 `DefaultFileToolConfig()` 出发再改字段更稳妥。
 
 需要注意：
 
@@ -92,10 +92,10 @@ output, err := caller.Execute(ctx, &interfaces.ToolInput{
 })
 ```
 
-- 认证类型：`basic`、`bearer`、`api_key`、`oauth2`。
+- 认证：`auth.type` 与 `auth.credentials` 的字段对应为 `basic`（`username`、`password`）、`bearer`（`token`）、`api_key`（`key`，另有 `location`、`name`）、`oauth2`（`access_token`，只是把它作为 Bearer 令牌发送，不做 OAuth 流程）。
 - 限流：每个工具实例每分钟最多 100 次调用，超出返回 `KindRateLimited` 错误。
-- 重试：网络错误和 5xx 响应会重试。
-- 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟；命中时结果里 `cached` 为 `true`。
+- 重试：网络错误和 5xx 响应会重试，对 `POST`、`PUT`、`DELETE`、`PATCH` 也一样，接口不幂等时可能重复提交。
+- 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟；命中时结果里 `cached` 为 `true`。缓存键只由 `url` 和 `params` 组成，不区分 `headers` 和 `auth`，用不同凭据请求同一地址会拿到同一份缓存。
 
 这个工具能发写请求，所以没有声明只读；它的输出也没有标为不可信。用它访问不受宿主控制的接口时，宿主需要自己决定如何对待返回内容。
 
@@ -124,4 +124,4 @@ output, err := scraper.Execute(ctx, &interfaces.ToolInput{
 - 只读工具在运行中断后恢复时会自动重跑；其余工具遇到已经开始但没有完成的调用不会重跑，而是交给宿主处理。
 - 运行读到不可信输出之后会带上污点，此后调用非只读工具需要审批。抓过网页的运行再调用 `file_write`、`api_caller` 等工具就会走到这一步。
 - 带污点的运行调用只读工具不需要审批，因此可以不经审批抓取任意地址。要防止数据被拼进地址带出去，在授权环节限制 `web_scraper` 的 `url`。
-- 结果缓存中间件只缓存只读工具。不要给 `file_watch` 套结果缓存，否则之后的调用都会拿到第一次监控的结果；`file_read` 需要读到最新内容时同样不要套。
+- 结果缓存中间件只缓存只读工具。不要给 `file_watch` 套结果缓存，否则缓存有效期内的调用都会拿到第一次监控的结果；`file_read` 需要读到最新内容时同样不要套。

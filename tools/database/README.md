@@ -67,7 +67,7 @@ Database Query Tool 是一个安全的数据库查询工具，支持 MySQL、Pos
 
 工具包含 `sanitizeQuery` 函数，提供基础的安全检查：
 
-- ✅ 阻止多语句执行（`;` 只允许出现在语句末尾）
+- ⚠️ 含 `;` 且不以 `;` 结尾的语句会被拒绝；以 `;` 结尾的输入不做这项检查（`SELECT 1; DROP TABLE t;` 能通过），不能把它当作多语句防护
 - ✅ 阻止 SQL 注释（检测 `--` 和 `/*`）
 - ✅ 阻止 `UNION` / `UNION ALL`
 - ✅ 阻止常见的恒真条件（如 `OR 1=1`、`OR '1'='1'`、`AND TRUE`）
@@ -514,7 +514,7 @@ query := fmt.Sprintf("SELECT * FROM products WHERE id = %s", id)
 // 执行：SELECT * FROM products WHERE id = 1; DROP TABLE users
 // 结果：删除 users 表！
 
-// ✅ 安全：sanitizeQuery 会检测多语句并拒绝
+// sanitizeQuery 会拒绝这个输入；但同样的输入以 ; 结尾时不会被拒绝，仍要靠参数化查询
 ```
 
 ## 常见问题

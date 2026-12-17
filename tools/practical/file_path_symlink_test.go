@@ -153,3 +153,70 @@ func assertPathAccess(t *testing.T, config *FileToolConfig, path string, allowed
 	require.Error(t, err)
 	require.Equal(t, agentErrors.KindPermissionDenied, agentErrors.KindOf(err))
 }
+
+// 链接本身在根外目录里、目标指回根内时，删除或覆盖改动的是根外那个目录，须拒绝。
+func TestValidatePathLinkInOutsideDir(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base")
+	outside := filepath.Join(dir, "outside")
+	require.NoError(t, os.MkdirAll(base, 0o755))
+	require.NoError(t, os.MkdirAll(outside, 0o755))
+	target := filepath.Join(base, "target.txt")
+	require.NoError(t, os.WriteFile(target, []byte("t"), 0o600))
+	require.NoError(t, os.Symlink(outside, filepath.Join(base, "p")))
+	outLink := filepath.Join(outside, "l")
+	require.NoError(t, os.Symlink(target, outLink))
+	cfg := &FileToolConfig{BasePath: base}
+	ctx := context.Background()
+
+	tests := []struct {
+		name string
+		tool interface {
+			Execute(context.Context, *interfaces.ToolInput) (*interfaces.ToolOutput, error)
+		}
+		args map[string]interface{}
+	}{
+		{"删除", NewFileManagementTool(cfg), map[string]interface{}{"operation": "delete", "path": "p/l"}},
+		{"覆盖", NewFileWriteTool(cfg), map[string]interface{}{"operation": "write", "path": "p/l", "content": "x"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := tt.tool.Execute(ctx, &interfaces.ToolInput{Args: tt.args})
+			require.Equal(t, agentErrors.KindPermissionDenied, agentErrors.KindOf(err), err)
+			fi, err := os.Lstat(outLink)
+			require.NoError(t, err)
+			require.NotZero(t, fi.Mode()&os.ModeSymlink)
+		})
+	}
+	got, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "t", string(got))
+}
+
+// 根目录本身是链接时，指向根本身的路径照常可用；根内的链接指向根内也不受父目录检查影响。
+func TestValidatePathLinkedRoot(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	require.NoError(t, os.MkdirAll(real, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(real, "a.txt"), []byte("a"), 0o600))
+	require.NoError(t, os.Symlink("a.txt", filepath.Join(real, "la")))
+	link := filepath.Join(dir, "ln")
+	require.NoError(t, os.Symlink(real, link))
+
+	tests := []struct {
+		name string
+		cfg  *FileToolConfig
+		path string
+	}{
+		{"BasePath 是链接，路径为根", &FileToolConfig{BasePath: link}, "."},
+		{"BasePath 是链接，绝对路径为根", &FileToolConfig{BasePath: link}, link},
+		{"AllowedPaths 根是链接", &FileToolConfig{AllowedPaths: []string{link}}, link},
+		{"根内链接指向根内", &FileToolConfig{BasePath: link}, "la"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := resolveToolPath(tt.cfg, tt.path)
+			require.NoError(t, err)
+		})
+	}
+}

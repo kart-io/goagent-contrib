@@ -91,7 +91,7 @@ func (t *FileManagementTool) Execute(ctx context.Context, input *interfaces.Tool
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,
@@ -211,7 +211,8 @@ func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (
 	}
 
 	// 验证目标路径
-	if err := validatePath(t.config, params.Destination); err != nil {
+	var err error
+	if params.Destination, err = resolveToolPath(t.config, params.Destination); err != nil {
 		return nil, err
 	}
 
@@ -268,7 +269,8 @@ func (t *FileManagementTool) moveFile(ctx context.Context, params *fileParams) (
 	}
 
 	// 验证目标路径
-	if err := validatePath(t.config, params.Destination); err != nil {
+	var err error
+	if params.Destination, err = resolveToolPath(t.config, params.Destination); err != nil {
 		return nil, err
 	}
 

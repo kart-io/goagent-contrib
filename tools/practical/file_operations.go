@@ -29,8 +29,9 @@ type FileOperationsTool struct {
 // Deprecated: Use NewFileReadTool, NewFileWriteTool, etc. instead
 func NewFileOperationsTool(basePath string) *FileOperationsTool {
 	config := &FileToolConfig{
-		BasePath:    basePath,
-		MaxFileSize: 100 * 1024 * 1024, // 100MB
+		BasePath:          basePath,
+		MaxFileSize:       defaultMaxFileSize,
+		MaxExtractEntries: defaultMaxExtractEntries,
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",

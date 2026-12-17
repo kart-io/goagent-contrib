@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	shared "github.com/kart-io/goagent/constants"
 	agentErrors "github.com/kart-io/goagent/errors"
@@ -70,7 +71,7 @@ func validatePath(config *FileToolConfig, path string) error {
 	// 按符号链接解析后的真实位置判断，否则根目录内的链接可把访问带到根目录外。
 	realPath, err := resolvePath(path)
 	if err != nil {
-		return agentErrors.Wrapf(err, agentErrors.KindPermissionDenied, "cannot resolve path %q", path)
+		return agentErrors.Wrapf(err, resolveErrorKind(err), "cannot resolve path %q", path)
 	}
 
 	for _, forbidden := range config.ForbiddenPaths {
@@ -118,7 +119,7 @@ func validatePath(config *FileToolConfig, path string) error {
 func within(absPath, root string) (bool, error) {
 	absRoot, err := resolvePath(root)
 	if err != nil {
-		return false, agentErrors.Wrapf(err, agentErrors.KindPermissionDenied, "cannot resolve path %q", root)
+		return false, agentErrors.Wrapf(err, resolveErrorKind(err), "cannot resolve path %q", root)
 	}
 	rel, err := filepath.Rel(absRoot, absPath)
 	if err != nil {
@@ -150,6 +151,15 @@ func resolvePath(path string) (string, error) {
 		rest = filepath.Join(filepath.Base(cur), rest)
 		cur = parent
 	}
+}
+
+// resolveErrorKind 区分解析失败的原因：中间段是文件属参数错误；其余（含悬空、成环链接）落点不明，按无权访问处理。
+// filepath.EvalSymlinks 对成环链接返回不带 ELOOP 的字符串错误，无法可靠识别。
+func resolveErrorKind(err error) agentErrors.Kind {
+	if errors.Is(err, syscall.ENOTDIR) {
+		return agentErrors.KindInvalidInput
+	}
+	return agentErrors.KindPermissionDenied
 }
 
 // readLines 从文件中读取指定行数

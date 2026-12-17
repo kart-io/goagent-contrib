@@ -2,6 +2,7 @@ package practical
 
 import (
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"os"
 	"path/filepath"
@@ -28,6 +29,15 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 	require.NoError(t, os.MkdirAll(leakDir, 0o755))
 	require.NoError(t, os.Symlink(filepath.Join(outside, "secret"), filepath.Join(leakDir, "s")))
 
+	gzArchive := filepath.Join(base, "a.txt.gz")
+	gzf, err := os.Create(gzArchive)
+	require.NoError(t, err)
+	gw := gzip.NewWriter(gzf)
+	_, err = gw.Write([]byte("a"))
+	require.NoError(t, err)
+	require.NoError(t, gw.Close())
+	require.NoError(t, gzf.Close())
+
 	slip := filepath.Join(base, "slip.zip")
 	writeZip(t, slip, map[string]string{"../evil.txt": "evil"})
 
@@ -50,6 +60,11 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 			name:    "gzip 目标在根目录外",
 			args:    map[string]interface{}{"operation": "compress", "path": filepath.Join(base, "a.txt"), "destination": filepath.Join(outside, "a.gz")},
 			created: filepath.Join(outside, "a.gz"),
+		},
+		{
+			name:    "gzip 解压目标在根目录外",
+			args:    map[string]interface{}{"operation": "decompress", "path": gzArchive, "destination": filepath.Join(outside, "a.txt")},
+			created: filepath.Join(outside, "a.txt"),
 		},
 		{
 			name:    "zip 解压目标在根目录外",

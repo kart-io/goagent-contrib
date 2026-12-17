@@ -2,7 +2,9 @@ package practical
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -324,6 +326,10 @@ func (t *FileManagementTool) listDirectory(ctx context.Context, params *filePara
 
 		for _, entry := range entries {
 			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				// ReadDir 之后条目被并发删除，跳过而不让整个列表失败。
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}

@@ -1,11 +1,13 @@
 package practical
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
 	agentErrors "github.com/kart-io/goagent/errors"
+	"github.com/kart-io/goagent/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
@@ -77,6 +79,66 @@ func TestValidatePathAllowedPaths(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assertPathAccess(t, &tt.config, tt.path, tt.allowed)
+		})
+	}
+}
+
+// 白名单经工具执行时同样生效：名单外的写入被拒且不落盘。
+func TestFileWriteToolAllowedPaths(t *testing.T) {
+	dir := t.TempDir()
+	allowed := filepath.Join(dir, "allowed")
+	require.NoError(t, os.MkdirAll(allowed, 0o755))
+	tool := NewFileWriteTool(&FileToolConfig{AllowedPaths: []string{allowed}})
+
+	tests := []struct {
+		name    string
+		path    string
+		allowed bool
+	}{
+		{"写入白名单目录内", filepath.Join(allowed, "f.txt"), true},
+		{"写入白名单目录外", filepath.Join(dir, "other", "f.txt"), false},
+		{"前缀相同的兄弟目录", filepath.Join(dir, "allowedx", "f.txt"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := tool.Execute(context.Background(), &interfaces.ToolInput{Args: map[string]interface{}{
+				"operation": "write", "path": tt.path, "content": "x",
+			}})
+			if tt.allowed {
+				require.NoError(t, err)
+				require.FileExists(t, tt.path)
+				return
+			}
+			require.Error(t, err)
+			require.Equal(t, agentErrors.KindPermissionDenied, agentErrors.KindOf(err))
+			require.NoFileExists(t, tt.path)
+		})
+	}
+}
+
+// 中间段是文件时报参数错误；成环链接落点不明，仍按无权访问拒绝。
+func TestValidatePathResolveErrorKind(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file.txt")
+	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
+	loop := filepath.Join(dir, "loop")
+	require.NoError(t, os.Symlink(loop, loop))
+
+	tests := []struct {
+		name   string
+		config FileToolConfig
+		path   string
+		want   agentErrors.Kind
+	}{
+		{"中间段是文件", FileToolConfig{BasePath: dir}, filepath.Join(file, "x"), agentErrors.KindInvalidInput},
+		{"链接成环", FileToolConfig{BasePath: dir}, filepath.Join(loop, "x"), agentErrors.KindPermissionDenied},
+		{"根目录配置的中间段是文件", FileToolConfig{BasePath: filepath.Join(file, "root")}, filepath.Join(dir, "a.txt"), agentErrors.KindInvalidInput},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validatePath(&tt.config, tt.path)
+			require.Error(t, err)
+			require.Equal(t, tt.want, agentErrors.KindOf(err))
 		})
 	}
 }

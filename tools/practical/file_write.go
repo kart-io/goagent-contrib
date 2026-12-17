@@ -87,7 +87,7 @@ func (t *FileWriteTool) Execute(ctx context.Context, input *interfaces.ToolInput
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,

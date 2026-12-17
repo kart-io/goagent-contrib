@@ -19,16 +19,28 @@ import (
 
 // FileToolConfig 文件工具通用配置
 type FileToolConfig struct {
-	BasePath       string
+	BasePath string
+	// MaxFileSize 限制单个读取文件的大小；不大于 0 时按默认值。
 	MaxFileSize    int64
 	AllowedPaths   []string
 	ForbiddenPaths []string
 }
 
+const (
+	defaultMaxFileSize = 100 * 1024 * 1024
+)
+
+func (c *FileToolConfig) maxFileSize() int64 {
+	if c.MaxFileSize <= 0 {
+		return defaultMaxFileSize
+	}
+	return c.MaxFileSize
+}
+
 // DefaultFileToolConfig 返回默认配置
 func DefaultFileToolConfig() *FileToolConfig {
 	return &FileToolConfig{
-		MaxFileSize: 100 * 1024 * 1024, // 100MB
+		MaxFileSize: defaultMaxFileSize,
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",
@@ -59,13 +71,43 @@ type fileOptions struct {
 	Permissions string `json:"permissions"`
 }
 
-// validatePath 验证路径安全性
-func validatePath(config *FileToolConfig, path string) error {
-	// 校验先词法清理再解析链接，内核却先跟随链接再取父目录，link/.. 两边落点不同，只能整体拒绝。
+// resolveToolPath 把调用方传入的路径定为绝对路径并校验，工具随后只用返回值。
+// 相对路径以 BasePath 为基准；未设 BasePath 时才按进程工作目录。
+func resolveToolPath(config *FileToolConfig, path string) (string, error) {
+	if path == "" {
+		return "", agentErrors.New(agentErrors.KindInvalidInput, "path is required")
+	}
+	// 拼接会词法消去 ".."，须在拼接前检查。
+	if err := rejectDotDot(path); err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(path) && config.BasePath != "" {
+		path = filepath.Join(config.BasePath, path)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", agentErrors.Wrapf(err, agentErrors.KindInvalidInput, "invalid path %q", path)
+	}
+	if err := validatePath(config, abs); err != nil {
+		return "", err
+	}
+	return abs, nil
+}
+
+// rejectDotDot 拒绝含 ".." 分段的路径：校验先词法清理再解析链接，内核却先跟随链接再取父目录，link/.. 两边落点不同。
+func rejectDotDot(path string) error {
 	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
 		if seg == ".." {
 			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q must not contain '..'", path)
 		}
+	}
+	return nil
+}
+
+// validatePath 验证路径安全性
+func validatePath(config *FileToolConfig, path string) error {
+	if err := rejectDotDot(path); err != nil {
+		return err
 	}
 
 	// 按符号链接解析后的真实位置判断，否则根目录内的链接可把访问带到根目录外。

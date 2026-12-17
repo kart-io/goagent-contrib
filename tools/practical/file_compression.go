@@ -89,7 +89,7 @@ func (t *FileCompressionTool) Execute(ctx context.Context, input *interfaces.Too
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,
@@ -170,28 +170,27 @@ func (t *FileCompressionTool) compressFile(ctx context.Context, params *filePara
 		compression = "gzip"
 	}
 
+	suffix, ok := compressSuffix[compression]
+	if !ok {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported compression format %q", compression)
+	}
 	outputPath := params.Destination
 	if outputPath == "" {
-		switch compression {
-		case "gzip":
-			outputPath = params.Path + ".gz"
-		case "zip":
-			outputPath = params.Path + ".zip"
-		}
+		outputPath = params.Path + suffix
 	}
-	if err := validatePath(t.config, outputPath); err != nil {
+	outputPath, err := resolveToolPath(t.config, outputPath)
+	if err != nil {
 		return nil, err
 	}
 
-	switch compression {
-	case "gzip":
-		return t.compressGzip(params.Path, outputPath)
-	case "zip":
+	if compression == "zip" {
 		return t.compressZip(params.Path, outputPath)
-	default:
-		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported compression format %q", compression)
 	}
+	return t.compressGzip(params.Path, outputPath)
 }
+
+// compressSuffix 列出支持的压缩格式及其默认输出后缀。
+var compressSuffix = map[string]string{"gzip": ".gz", "zip": ".zip"}
 
 // compressGzip 使用 gzip 压缩文件
 func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error) {
@@ -397,7 +396,8 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	if outputPath == "" {
 		outputPath = strings.TrimSuffix(params.Path, filepath.Ext(params.Path))
 	}
-	if err := validatePath(t.config, outputPath); err != nil {
+	outputPath, err := resolveToolPath(t.config, outputPath)
+	if err != nil {
 		return nil, err
 	}
 

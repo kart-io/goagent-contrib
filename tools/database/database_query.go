@@ -259,26 +259,6 @@ func (t *DatabaseQueryTool) Stream(ctx context.Context, input *interfaces.ToolIn
 	return ch, nil
 }
 
-func (t *DatabaseQueryTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-func (t *DatabaseQueryTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-func (t *DatabaseQueryTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // getConnection gets or creates a database connection
 func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, error) {
 	// Check for existing connection

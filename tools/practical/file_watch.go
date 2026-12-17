@@ -131,29 +131,6 @@ func (t *FileWatchTool) Stream(ctx context.Context, input *interfaces.ToolInput)
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileWatchTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileWatchTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileWatchTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // watchFile 监控文件变化
 // 注意: 这是一个简单的轮询实现，实际生产环境应使用 fsnotify 等库
 func (t *FileWatchTool) watchFile(ctx context.Context, params *fileParams) (interface{}, error) {

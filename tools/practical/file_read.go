@@ -157,29 +157,6 @@ func (t *FileReadTool) Stream(ctx context.Context, input *interfaces.ToolInput) 
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileReadTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileReadTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileReadTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // readFile 读取文件内容
 func (t *FileReadTool) readFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	// 检查文件大小

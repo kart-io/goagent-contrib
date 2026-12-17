@@ -2,9 +2,9 @@ package practical
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/kart-io/goagent/codec/json"
@@ -172,26 +172,21 @@ func (t *FileWriteTool) writeFile(ctx context.Context, params *fileParams) (inte
 	// 设置权限
 	perm := os.FileMode(0o644)
 	if params.Options.Permissions != "" {
-		// 解析权限
-		var p uint64
-		if _, err := fmt.Sscanf(params.Options.Permissions, "%o", &p); err != nil {
-			return nil, err
-		}
-		// 验证权限防止溢出
-		if p > 0xFFFFFFFF { // Max uint32 for FileMode
-			p = 0xFFFFFFFF
+		p, err := strconv.ParseUint(params.Options.Permissions, 8, 32)
+		if err != nil || p > 0o777 {
+			return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "invalid permissions %q: want octal 0-0777", params.Options.Permissions)
 		}
 		perm = os.FileMode(p)
 	}
 
-	// 写入文件
-	err := os.WriteFile(params.Path, []byte(params.Content), perm)
+	// 先写临时文件再改名：中途失败不破坏已有文件。新建时 perm 受 umask 约束，覆盖时沿用原权限，与直接写入一致。
+	info, err := writeFileAtomic(params.Path, perm, func(f *os.File) error {
+		_, err := f.WriteString(params.Content)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	// 获取文件信息
-	info, _ := os.Stat(params.Path)
 
 	return map[string]interface{}{
 		"success": true,

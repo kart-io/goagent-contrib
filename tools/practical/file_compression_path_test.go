@@ -89,7 +89,7 @@ func TestFileCompressionToolPathBoundary(t *testing.T) {
 		{
 			name:    "打包目录时跟随链接读到根目录外",
 			args:    map[string]interface{}{"operation": "compress", "path": leakDir, "destination": filepath.Join(base, "leak.zip"), "options": map[string]interface{}{"compression": "zip"}},
-			created: "",
+			created: filepath.Join(base, "leak.zip"),
 		},
 	}
 	tool := NewFileCompressionTool(&FileToolConfig{BasePath: base})
@@ -170,4 +170,64 @@ func writeZip(t *testing.T, path string, entries map[string]string) {
 	}
 	require.NoError(t, zw.Close())
 	require.NoError(t, f.Close())
+}
+
+// 压缩先写临时文件再改名：失败不留半成品也不破坏已有目标，成功时报告的大小是关闭写入器后的完整归档大小。
+func TestFileCompressionToolAtomicOutput(t *testing.T) {
+	dir := t.TempDir()
+	pkg := filepath.Join(dir, "pkg")
+	require.NoError(t, os.MkdirAll(pkg, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(pkg, "a.txt"), []byte("hello hello hello"), 0o600))
+	outside := filepath.Join(t.TempDir(), "secret")
+	require.NoError(t, os.WriteFile(outside, []byte("s"), 0o600))
+	bad := filepath.Join(dir, "bad")
+	require.NoError(t, os.MkdirAll(bad, 0o755))
+	require.NoError(t, os.Symlink(outside, filepath.Join(bad, "s")))
+	tool := NewFileCompressionTool(&FileToolConfig{BasePath: dir})
+
+	tests := []struct {
+		name        string
+		path        string
+		dst         string
+		compression string
+	}{
+		{"gzip", filepath.Join(pkg, "a.txt"), filepath.Join(dir, "a.gz"), "gzip"},
+		{"zip 目录", pkg, filepath.Join(dir, "pkg.zip"), "zip"},
+		{"zip 单文件", filepath.Join(pkg, "a.txt"), filepath.Join(dir, "a.zip"), "zip"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := tool.Execute(context.Background(), &interfaces.ToolInput{Args: map[string]interface{}{
+				"operation": "compress", "path": tt.path, "destination": tt.dst,
+				"options": map[string]interface{}{"compression": tt.compression},
+			}})
+			require.NoError(t, err)
+			fi, err := os.Stat(tt.dst)
+			require.NoError(t, err)
+			info := out.Result.(map[string]interface{})["info"].(map[string]interface{})
+			require.Equal(t, fi.Size(), info["compressed_size"])
+
+			_, err = tool.Execute(context.Background(), &interfaces.ToolInput{Args: map[string]interface{}{
+				"operation": "decompress", "path": tt.dst, "destination": filepath.Join(dir, "out-"+filepath.Base(tt.dst)),
+				"options": map[string]interface{}{"compression": tt.compression},
+			}})
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("失败保留已有目标", func(t *testing.T) {
+		dst := filepath.Join(dir, "keep.zip")
+		require.NoError(t, os.WriteFile(dst, []byte("old"), 0o600))
+		_, err := tool.Execute(context.Background(), &interfaces.ToolInput{Args: map[string]interface{}{
+			"operation": "compress", "path": bad, "destination": dst,
+			"options": map[string]interface{}{"compression": "zip"},
+		}})
+		require.Error(t, err)
+		got, err := os.ReadFile(dst)
+		require.NoError(t, err)
+		require.Equal(t, "old", string(got))
+		leftovers, err := filepath.Glob(filepath.Join(dir, ".tmp-*"))
+		require.NoError(t, err)
+		require.Empty(t, leftovers)
+	})
 }

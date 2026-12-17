@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,25 +202,21 @@ func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error)
 	}
 	defer utils.CloseQuietly(srcFile)
 
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 创建 gzip 写入器
-	gz := gzip.NewWriter(dstFile)
-	defer utils.CloseQuietly(gz)
-
-	// 复制内容
-	written, err := io.Copy(gz, srcFile)
+	var written int64
+	dstInfo, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		gz := gzip.NewWriter(f)
+		n, err := io.Copy(gz, srcFile)
+		if err != nil {
+			return err
+		}
+		written = n
+		return gz.Close()
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	srcInfo, _ := os.Stat(src)
-	dstInfo, _ := os.Stat(dst)
 
 	return map[string]interface{}{
 		"success": true,
@@ -235,53 +234,49 @@ func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error)
 
 // compressZip 使用 zip 压缩文件
 func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) {
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 创建 zip 写入器
-	zipWriter := zip.NewWriter(dstFile)
-	defer utils.CloseQuietly(zipWriter)
-
-	// 添加文件到 zip
 	info, err := os.Stat(src)
 	if err != nil {
 		return nil, err
 	}
 
-	if info.IsDir() {
-		// 压缩目录
-		if err := filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+	dstInfo, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		zipWriter := zip.NewWriter(f)
+		if info.IsDir() {
+			// 目标在被打包的目录内时，正在写的临时文件也会被遍历到，须跳过。
+			self, err := f.Stat()
+			if err != nil {
+				return err
 			}
-			return t.addFileToZip(zipWriter, path, info, src)
-		}); err != nil {
-			return nil, err
+			if err := filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if os.SameFile(info, self) {
+					return nil
+				}
+				return t.addFileToZip(zipWriter, path, info, src)
+			}); err != nil {
+				return err
+			}
+		} else {
+			writer, err := zipWriter.Create(filepath.Base(src))
+			if err != nil {
+				return err
+			}
+			file, err := os.Open(src)
+			if err != nil {
+				return err
+			}
+			defer utils.CloseQuietly(file)
+			if _, err := io.Copy(writer, file); err != nil {
+				return err
+			}
 		}
-	} else {
-		// 压缩单个文件
-		writer, err := zipWriter.Create(filepath.Base(src))
-		if err != nil {
-			return nil, err
-		}
-
-		file, err := os.Open(src)
-		if err != nil {
-			return nil, err
-		}
-		defer utils.CloseQuietly(file)
-
-		_, err = io.Copy(writer, file)
-		if err != nil {
-			return nil, err
-		}
+		return zipWriter.Close()
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	dstInfo, _ := os.Stat(dst)
 
 	return map[string]interface{}{
 		"success": true,
@@ -292,6 +287,54 @@ func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) 
 			"compressed_size": dstInfo.Size(),
 		},
 	}, nil
+}
+
+// writeFileAtomic 先写同目录临时文件再改名到 dst：中途失败（如子项越界被拒）既不留半成品，也不破坏已有的 dst。
+// 已有 dst 时须可写并沿用其权限，否则按 perm 新建并受 umask 约束，与直接创建 dst 一致。
+// write 须自行关闭其上层写入器（gzip/zip 关闭时才写出尾部），返回的大小因此是完整文件的大小。
+func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (_ os.FileInfo, retErr error) {
+	old, err := os.Lstat(dst)
+	overwrite := err == nil && old.Mode().IsRegular()
+	if overwrite {
+		// 改名不看目标自身的写权限，先按直接写入的规则探测，只读文件仍不可覆盖。
+		probe, err := os.OpenFile(dst, os.O_WRONLY, 0)
+		if err != nil {
+			return nil, err
+		}
+		_ = probe.Close()
+	}
+
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return nil, err
+	}
+	// 临时名不带原名，原名接近文件名长度上限时也不会超长。
+	name := filepath.Join(filepath.Dir(dst), ".tmp-"+hex.EncodeToString(suffix[:]))
+	tmp, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if retErr != nil {
+			_ = tmp.Close()
+			_ = os.Remove(name)
+		}
+	}()
+	if overwrite {
+		if err := tmp.Chmod(old.Mode().Perm()); err != nil {
+			return nil, err
+		}
+	}
+	if err := write(tmp); err != nil {
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(name, dst); err != nil {
+		return nil, err
+	}
+	return os.Stat(dst)
 }
 
 // addFileToZip 将单个文件添加到 zip 归档中
@@ -383,16 +426,12 @@ func (t *FileCompressionTool) decompressGzip(src, dst string) (interface{}, erro
 	}
 	defer utils.CloseQuietly(gz)
 
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 复制内容
-	written, err := io.Copy(dstFile, gz)
-	if err != nil {
+	var written int64
+	if _, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		n, err := io.Copy(f, gz)
+		written = n
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
@@ -463,15 +502,10 @@ func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) err
 	}
 	defer utils.CloseQuietly(fileReader)
 
-	// 创建目标文件
-	targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, file.Mode().Perm()&0o666)
-	if err != nil {
+	_, err = writeFileAtomic(path, file.Mode().Perm()&0o666, func(f *os.File) error {
+		_, err := io.Copy(f, fileReader)
 		return err
-	}
-	defer utils.CloseQuietly(targetFile)
-
-	// 复制内容
-	_, err = io.Copy(targetFile, fileReader)
+	})
 	return err
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -400,6 +401,10 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	if err != nil {
 		return nil, err
 	}
+	// 源文件无扩展名时默认输出名与源相同，解压会覆盖归档本身。
+	if outputPath == params.Path {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "output path %q is the archive itself", outputPath)
+	}
 
 	switch compression {
 	case "gzip":
@@ -427,9 +432,10 @@ func (t *FileCompressionTool) decompressGzip(src, dst string) (interface{}, erro
 	}
 	defer utils.CloseQuietly(gz)
 
+	budget := t.newExtractBudget()
 	var written int64
 	if _, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
-		n, err := io.Copy(f, gz)
+		n, err := budget.copy(f, gz)
 		written = n
 		return err
 	}); err != nil {
@@ -455,14 +461,20 @@ func (t *FileCompressionTool) decompressZip(src, dst string) (interface{}, error
 	}
 	defer utils.CloseQuietly(reader)
 
+	maxEntries := t.config.maxExtractEntries()
+	if len(reader.File) > maxEntries {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "archive has %d entries, exceeds limit %d", len(reader.File), maxEntries)
+	}
+
 	// 创建目标目录
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return nil, err
 	}
 
+	budget := t.newExtractBudget()
 	filesExtracted := 0
 	for _, file := range reader.File {
-		if err := t.extractZipFile(file, dst); err != nil {
+		if err := t.extractZipFile(file, dst, budget); err != nil {
 			return nil, err
 		}
 		if !file.FileInfo().IsDir() {
@@ -482,7 +494,7 @@ func (t *FileCompressionTool) decompressZip(src, dst string) (interface{}, error
 }
 
 // extractZipFile 解压单个 zip 文件条目
-func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) error {
+func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string, budget *extractBudget) error {
 	if !filepath.IsLocal(file.Name) {
 		return agentErrors.Newf(agentErrors.KindPermissionDenied, "zip entry %q escapes destination", file.Name)
 	}
@@ -492,22 +504,74 @@ func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) err
 		return err
 	}
 
-	if file.FileInfo().IsDir() {
-		return os.MkdirAll(path, 0o755)
+	mode := file.Mode()
+	if mode.IsDir() {
+		return budget.mkdirAll(path)
+	}
+	// 归档可以不含目录条目。
+	if err := budget.mkdirAll(filepath.Dir(path)); err != nil {
+		return err
 	}
 
-	// 打开 zip 中的文件
 	fileReader, err := file.Open()
 	if err != nil {
 		return err
 	}
 	defer utils.CloseQuietly(fileReader)
 
-	_, err = writeFileAtomic(path, file.Mode().Perm()&0o666, func(f *os.File) error {
-		_, err := io.Copy(f, fileReader)
+	_, err = writeFileAtomic(path, mode.Perm()&0o666, func(f *os.File) error {
+		_, err := budget.copy(f, fileReader)
 		return err
 	})
 	return err
+}
+
+// extractBudget 限制一次解压实际写出的总字节数与新建的目录数。字节按真实读出的数据计，不信归档头里声明的大小；
+// 目录单独计数，因为一个条目名就能建出上千层目录。
+type extractBudget struct {
+	limit, remaining int64
+	dirLimit, dirs   int
+}
+
+func (t *FileCompressionTool) newExtractBudget() *extractBudget {
+	limit := t.config.maxFileSize()
+	dirLimit := t.config.maxExtractEntries()
+	return &extractBudget{limit: limit, remaining: limit, dirLimit: dirLimit, dirs: dirLimit}
+}
+
+// mkdirAll 先数出 dir 中尚不存在的层数并扣减目录额度，再建目录。
+func (b *extractBudget) mkdirAll(dir string) error {
+	missing := 0
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		missing++
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	if missing > b.dirs {
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "archive creates more than %d directories", b.dirLimit)
+	}
+	b.dirs -= missing
+	return os.MkdirAll(dir, 0o755)
+}
+
+// copy 从 r 复制到 w，写出量超过剩余额度即报错。
+func (b *extractBudget) copy(w io.Writer, r io.Reader) (int64, error) {
+	n, err := io.Copy(w, io.LimitReader(r, b.remaining+1))
+	if err != nil {
+		return n, err
+	}
+	if n > b.remaining {
+		b.remaining = 0
+		return n, agentErrors.Newf(agentErrors.KindInvalidInput, "archive expands beyond limit of %d bytes", b.limit)
+	}
+	b.remaining -= n
+	return n, nil
 }
 
 // parseInput 解析输入参数

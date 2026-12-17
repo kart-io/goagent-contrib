@@ -20,14 +20,17 @@ import (
 // FileToolConfig 文件工具通用配置
 type FileToolConfig struct {
 	BasePath string
-	// MaxFileSize 限制单个读取文件的大小；不大于 0 时按默认值。
-	MaxFileSize    int64
-	AllowedPaths   []string
-	ForbiddenPaths []string
+	// MaxFileSize 限制单个读取文件的大小，也限制一次解压实际写出的总字节数；不大于 0 时按默认值。
+	MaxFileSize int64
+	// MaxExtractEntries 限制一次 zip 解压的条目数（不大于 0 时按默认值）。
+	MaxExtractEntries int
+	AllowedPaths      []string
+	ForbiddenPaths    []string
 }
 
 const (
-	defaultMaxFileSize = 100 * 1024 * 1024
+	defaultMaxFileSize       = 100 * 1024 * 1024
+	defaultMaxExtractEntries = 10000
 )
 
 func (c *FileToolConfig) maxFileSize() int64 {
@@ -37,10 +40,18 @@ func (c *FileToolConfig) maxFileSize() int64 {
 	return c.MaxFileSize
 }
 
+func (c *FileToolConfig) maxExtractEntries() int {
+	if c.MaxExtractEntries <= 0 {
+		return defaultMaxExtractEntries
+	}
+	return c.MaxExtractEntries
+}
+
 // DefaultFileToolConfig 返回默认配置
 func DefaultFileToolConfig() *FileToolConfig {
 	return &FileToolConfig{
-		MaxFileSize: defaultMaxFileSize,
+		MaxFileSize:       defaultMaxFileSize,
+		MaxExtractEntries: defaultMaxExtractEntries,
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",

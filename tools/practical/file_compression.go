@@ -339,11 +339,9 @@ func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (
 
 // addFileToZip 将单个文件添加到 zip 归档中
 func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, info os.FileInfo, baseDir string) error {
-	// 打包时 os.Open 会跟随链接，子项链接须与入口路径一样受根目录约束。
-	if info.Mode()&os.ModeSymlink != 0 {
-		if err := validatePath(t.config, path); err != nil {
-			return err
-		}
+	// 打包时 os.Open 会跟随链接，子项（含符号链接与硬链接）须与入口路径一样受根目录约束。
+	if err := validatePath(t.config, path); err != nil {
+		return err
 	}
 
 	// 创建头部

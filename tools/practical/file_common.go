@@ -74,6 +74,13 @@ func validatePath(config *FileToolConfig, path string) error {
 		return agentErrors.Wrapf(err, resolveErrorKind(err), "cannot resolve path %q", path)
 	}
 
+	// 硬链接的其他名字可能在根目录外，经此名读写即读写那份文件；无法枚举其他名字，只能整体拒绝。
+	if info, err := os.Lstat(realPath); err == nil && info.Mode().IsRegular() {
+		if n := linkCount(info); n > 1 {
+			return agentErrors.Newf(agentErrors.KindPermissionDenied, "path %q is a hard link with %d names", path, n)
+		}
+	}
+
 	for _, forbidden := range config.ForbiddenPaths {
 		in, err := within(realPath, forbidden)
 		if err != nil {

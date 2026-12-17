@@ -343,8 +343,8 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 // 服务端暂时不可用、稍后重试可能成功的 Ping 错误。
 var (
 	retryablePingErrors = []error{context.DeadlineExceeded, driver.ErrBadConn, io.EOF, io.ErrUnexpectedEOF, mysql.ErrInvalidConn}
-	// 1040：连接数已满。
-	retryableMySQLErrors = map[uint16]bool{1040: true}
+	// 1040：连接数已满；1053：服务端关闭中；1203：该用户连接数已满。
+	retryableMySQLErrors = map[uint16]bool{1040: true, 1053: true, 1203: true}
 	// 53：资源不足（含连接数已满）；57：管理员干预（含启动中、关闭中）。
 	retryablePQClasses    = map[pq.ErrorClass]bool{"53": true, "57": true}
 	retryableSQLiteErrors = map[sqlite3.ErrNo]bool{sqlite3.ErrBusy: true, sqlite3.ErrLocked: true}

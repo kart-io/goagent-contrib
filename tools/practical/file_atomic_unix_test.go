@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,6 +65,28 @@ func TestWriteFileAtomicTargets(t *testing.T) {
 		got, err := os.ReadFile(out)
 		require.NoError(t, err)
 		require.Equal(t, "hello", string(got))
+
+		wo := filepath.Join(dir, "writeonly.txt")
+		require.NoError(t, os.WriteFile(wo, []byte("old"), 0o200))
+		require.NoError(t, run("decompress", dst, wo, "gzip"))
+		require.Equal(t, os.FileMode(0o200), perm(wo))
+		require.NoError(t, os.Chmod(wo, 0o600))
+		got, err = os.ReadFile(wo)
+		require.NoError(t, err)
+		require.Equal(t, "hello", string(got))
+	})
+
+	t.Run("写入失败或 panic 时不留临时文件", func(t *testing.T) {
+		sub := filepath.Join(dir, "fail")
+		require.NoError(t, os.MkdirAll(sub, 0o755))
+		dst := filepath.Join(sub, "out")
+		_, err := writeFileAtomic(dst, 0o666, func(*os.File) error { return errors.New("boom") })
+		require.Error(t, err)
+		require.Panics(t, func() {
+			_, _ = writeFileAtomic(dst, 0o666, func(*os.File) error { panic("boom") })
+		})
+		require.NoFileExists(t, dst)
+		noTemps(sub)
 	})
 
 	t.Run("目标是符号链接时替换链接本身", func(t *testing.T) {

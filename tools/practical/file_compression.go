@@ -292,7 +292,7 @@ func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) 
 // writeFileAtomic 先写同目录临时文件再改名到 dst：中途失败（如子项越界被拒）既不留半成品，也不破坏已有的 dst。
 // 已有 dst 时须可写并沿用其权限，否则按 perm 新建并受 umask 约束，与直接创建 dst 一致。
 // write 须自行关闭其上层写入器（gzip/zip 关闭时才写出尾部），返回的大小因此是完整文件的大小。
-func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (_ os.FileInfo, retErr error) {
+func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (os.FileInfo, error) {
 	old, err := os.Lstat(dst)
 	overwrite := err == nil && old.Mode().IsRegular()
 	if overwrite {
@@ -314,8 +314,10 @@ func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (
 	if err != nil {
 		return nil, err
 	}
+	// 以改名成功为准而非 retErr：write 回调 panic 时同样清理临时文件。
+	renamed := false
 	defer func() {
-		if retErr != nil {
+		if !renamed {
 			_ = tmp.Close()
 			_ = os.Remove(name)
 		}
@@ -334,6 +336,7 @@ func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (
 	if err := os.Rename(name, dst); err != nil {
 		return nil, err
 	}
+	renamed = true
 	return os.Stat(dst)
 }
 

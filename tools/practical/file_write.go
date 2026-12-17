@@ -138,29 +138,6 @@ func (t *FileWriteTool) Stream(ctx context.Context, input *interfaces.ToolInput)
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileWriteTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileWriteTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileWriteTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // writeFile 写入文件内容
 func (t *FileWriteTool) writeFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	// 确保目录存在

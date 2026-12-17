@@ -3,14 +3,12 @@ package retrieval
 import (
 	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	shared "github.com/kart-io/goagent/constants"
-	"github.com/kart-io/goagent/core"
 	"github.com/kart-io/goagent/interfaces"
 	"github.com/kart-io/goagent/llm"
 )
@@ -63,16 +61,6 @@ func TestConcreteRetrieverRunnableContract(t *testing.T) {
 				require.Equal(t, want, chunk.Data)
 			}
 			require.Equal(t, 1, count)
-			batch, err := r.Batch(ctx, []string{"refund", "refund"})
-			require.NoError(t, err)
-			require.Equal(t, [][]*interfaces.Document{want, want}, batch)
-			got, err = r.WithConfig(core.RunnableConfig{MaxConcurrency: 1}).Invoke(ctx, "refund")
-			require.NoError(t, err)
-			require.Equal(t, want, got)
-			pipe := r.Pipe(core.NewRunnableFunc(func(_ context.Context, docs []*interfaces.Document) (any, error) { return docs[0].ID, nil }))
-			value, err := pipe.Invoke(ctx, "refund")
-			require.NoError(t, err)
-			require.Equal(t, "refund", value)
 		})
 	}
 }
@@ -87,19 +75,6 @@ func TestRetrieverErrorsAndCancellation(t *testing.T) {
 	chunk := <-chunks
 	require.True(t, chunk.Done)
 	require.ErrorIs(t, chunk.Error, sentinel)
-	_, err = r.Batch(context.Background(), []string{"a", "b"})
-	require.ErrorIs(t, err, sentinel)
-	pipe := r.Pipe(core.NewRunnableFunc(func(context.Context, []*interfaces.Document) (any, error) {
-		t.Error("downstream called after failure")
-		return nil, nil
-	}))
-	_, err = pipe.Invoke(context.Background(), "query")
-	require.ErrorIs(t, err, sentinel)
-	chunks2, err := pipe.Stream(context.Background(), "query")
-	require.NoError(t, err)
-	c := <-chunks2
-	require.True(t, c.Done)
-	require.ErrorIs(t, c.Error, sentinel)
 	good := NewFuncRetriever(func(context.Context, string) ([]*interfaces.Document, error) { return []*interfaces.Document{}, nil })
 	_, err = NewBaseRetriever().Invoke(context.Background(), "query")
 	require.Error(t, err)
@@ -113,39 +88,6 @@ func TestRetrieverErrorsAndCancellation(t *testing.T) {
 		_, err := combined.Invoke(context.Background(), "query")
 		require.ErrorIs(t, err, sentinel)
 	}
-}
-
-func TestRetrieverBatchBoundsConcurrencyAndCancels(t *testing.T) {
-	var active, peak atomic.Int32
-	started := make(chan struct{}, 2)
-	r := NewFuncRetriever(func(ctx context.Context, query string) ([]*interfaces.Document, error) {
-		n := active.Add(1)
-		defer active.Add(-1)
-		for old := peak.Load(); n > old && !peak.CompareAndSwap(old, n); old = peak.Load() {
-		}
-		started <- struct{}{}
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}).WithConfig(core.RunnableConfig{MaxConcurrency: 2})
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { _, err := r.Batch(ctx, make([]string, 1000)); done <- err }()
-	for i := 0; i < 2; i++ {
-		select {
-		case <-started:
-		case <-time.After(time.Second):
-			t.Fatal("workers did not start")
-		}
-	}
-	cancel()
-	select {
-	case err := <-done:
-		require.ErrorIs(t, err, context.Canceled)
-	case <-time.After(time.Second):
-		t.Fatal("batch did not cancel")
-	}
-	require.LessOrEqual(t, peak.Load(), int32(2))
 }
 
 func TestHybridFailsFastAndCancelsSibling(t *testing.T) {

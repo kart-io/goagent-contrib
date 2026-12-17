@@ -186,29 +186,6 @@ func (t *FileOperationsTool) Stream(ctx context.Context, input *interfaces.ToolI
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileOperationsTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileOperationsTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileOperationsTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // parseFileInput 解析输入参数
 func (t *FileOperationsTool) parseFileInput(input interface{}) (*fileParams, error) {
 	var params fileParams

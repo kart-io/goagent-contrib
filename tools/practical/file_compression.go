@@ -140,29 +140,6 @@ func (t *FileCompressionTool) Stream(ctx context.Context, input *interfaces.Tool
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileCompressionTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileCompressionTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileCompressionTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // compressFile 压缩文件
 func (t *FileCompressionTool) compressFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	compression := params.Options.Compression

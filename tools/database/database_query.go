@@ -3,13 +3,17 @@ package database
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"strings"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
-	_ "github.com/lib/pq"
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/kart-io/goagent/codec/json"
 	agentcore "github.com/kart-io/goagent/core"
@@ -325,7 +329,7 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 				"component", "database_query_tool",
 				"operation", "getConnection")
 		}
-		return nil, agentErrors.Wrap(err, agentErrors.KindUnavailable, "ping database")
+		return nil, agentErrors.Wrap(err, pingErrorKind(err), "ping database")
 	}
 
 	// Store connection if ID provided
@@ -334,6 +338,53 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 	}
 
 	return db, nil
+}
+
+// 服务端暂时不可用、稍后重试可能成功的 Ping 错误。
+var (
+	retryablePingErrors = []error{context.DeadlineExceeded, driver.ErrBadConn, io.EOF, io.ErrUnexpectedEOF, mysql.ErrInvalidConn}
+	// 1040：连接数已满；1053：服务端关闭中；1203：该用户连接数已满。
+	retryableMySQLErrors = map[uint16]bool{1040: true, 1053: true, 1203: true}
+	// 53：资源不足（含连接数已满）；57：管理员干预（含启动中、关闭中）。
+	retryablePQClasses    = map[pq.ErrorClass]bool{"53": true, "57": true}
+	retryableSQLiteErrors = map[sqlite3.ErrNo]bool{sqlite3.ErrBusy: true, sqlite3.ErrLocked: true}
+)
+
+// pingErrorKind 区分 Ping 失败的原因：服务端暂时不可用可重试；其余（凭据、DSN、主机名拼错、库不存在等）来自工具参数，重试无用。
+func pingErrorKind(err error) agentErrors.Kind {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return agentErrors.KindInvalidInput
+	}
+	if isRetryablePingError(err) {
+		return agentErrors.KindUnavailable
+	}
+	return agentErrors.KindInvalidInput
+}
+
+func isRetryablePingError(err error) bool {
+	for _, target := range retryablePingErrors {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	var (
+		netErr   net.Error
+		mysqlErr *mysql.MySQLError
+		pqErr    *pq.Error
+		liteErr  sqlite3.Error
+	)
+	switch {
+	case errors.As(err, &netErr):
+		return true
+	case errors.As(err, &mysqlErr):
+		return retryableMySQLErrors[mysqlErr.Number]
+	case errors.As(err, &pqErr):
+		return retryablePQClasses[pqErr.Code.Class()]
+	case errors.As(err, &liteErr):
+		return retryableSQLiteErrors[liteErr.Code]
+	}
+	return false
 }
 
 // executeQuery executes a SELECT query

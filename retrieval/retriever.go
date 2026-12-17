@@ -48,7 +48,8 @@ type BaseRetriever struct {
 	// MinScore 最小分数阈值（过滤低分文档）
 	MinScore float64
 
-	// Name 检索器名称（用于日志和追踪），为空时观察路径用 retriever
+	// Name identifies the retriever in logs and traces; when empty, observe
+	// events use the path "retriever".
 	Name     string
 	retrieve func(context.Context, string) ([]*interfaces.Document, error)
 }

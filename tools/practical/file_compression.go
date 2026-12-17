@@ -2,10 +2,9 @@ package practical
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -289,57 +288,6 @@ func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) 
 	}, nil
 }
 
-// writeFileAtomic 先写同目录临时文件再改名到 dst：中途失败（如子项越界被拒）既不留半成品，也不破坏已有的 dst。
-// 已有 dst 时须可写并沿用其权限，否则按 perm 新建并受 umask 约束，与直接创建 dst 一致。
-// write 须自行关闭其上层写入器（gzip/zip 关闭时才写出尾部），返回的大小因此是完整文件的大小。
-func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (os.FileInfo, error) {
-	old, err := os.Lstat(dst)
-	overwrite := err == nil && old.Mode().IsRegular()
-	if overwrite {
-		// 改名不看目标自身的写权限，先按直接写入的规则探测，只读文件仍不可覆盖。
-		probe, err := os.OpenFile(dst, os.O_WRONLY, 0)
-		if err != nil {
-			return nil, err
-		}
-		_ = probe.Close()
-	}
-
-	var suffix [8]byte
-	if _, err := rand.Read(suffix[:]); err != nil {
-		return nil, err
-	}
-	// 临时名不带原名，原名接近文件名长度上限时也不会超长。
-	name := filepath.Join(filepath.Dir(dst), ".tmp-"+hex.EncodeToString(suffix[:]))
-	tmp, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return nil, err
-	}
-	// 以改名成功为准而非 retErr：write 回调 panic 时同样清理临时文件。
-	renamed := false
-	defer func() {
-		if !renamed {
-			_ = tmp.Close()
-			_ = os.Remove(name)
-		}
-	}()
-	if overwrite {
-		if err := tmp.Chmod(old.Mode().Perm()); err != nil {
-			return nil, err
-		}
-	}
-	if err := write(tmp); err != nil {
-		return nil, err
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(name, dst); err != nil {
-		return nil, err
-	}
-	renamed = true
-	return os.Stat(dst)
-}
-
 // addFileToZip 将单个文件添加到 zip 归档中
 func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, info os.FileInfo, baseDir string) error {
 	// 打包时 os.Open 会跟随链接，子项（含符号链接与硬链接）须与入口路径一样受根目录约束。
@@ -353,7 +301,8 @@ func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, i
 		return err
 	}
 
-	header.Name, _ = filepath.Rel(baseDir, path)
+	rel, _ := filepath.Rel(baseDir, path)
+	header.Name = filepath.ToSlash(rel)
 	if info.IsDir() {
 		header.Name += "/"
 	}
@@ -361,6 +310,16 @@ func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, i
 	// 创建写入器
 	writer, err := zipWriter.CreateHeader(header)
 	if err != nil {
+		return err
+	}
+
+	// 链接存为链接条目，内容是目标路径；跟随打包会丢掉链接，指向目录时还会读失败。
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(writer, target)
 		return err
 	}
 
@@ -519,11 +478,45 @@ func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string, bud
 	}
 	defer utils.CloseQuietly(fileReader)
 
+	if mode&fs.ModeSymlink != 0 {
+		return extractSymlink(file.Name, path, fileReader, budget)
+	}
 	_, err = writeFileAtomic(path, mode.Perm()&0o666, func(f *os.File) error {
 		_, err := budget.copy(f, fileReader)
 		return err
 	})
 	return err
+}
+
+// maxLinkTarget 是链接目标路径的长度上限，与常见系统的 PATH_MAX 一致。
+const maxLinkTarget = 4096
+
+// extractSymlink 还原链接条目。目标只能是不含 ".." 的相对路径：每个链接都只向下指，
+// 串联多个链接也落在解压目录内；含 ".." 时经链接后的落点无法按词法判断。
+func extractSymlink(name, path string, r io.Reader, budget *extractBudget) error {
+	var buf bytes.Buffer
+	if _, err := budget.copy(&buf, io.LimitReader(r, maxLinkTarget+1)); err != nil {
+		return err
+	}
+	target := buf.String()
+	if buf.Len() > maxLinkTarget || !filepath.IsLocal(target) || rejectDotDot(target) != nil {
+		return agentErrors.Newf(agentErrors.KindPermissionDenied, "zip entry %q links to %q outside destination", name, target)
+	}
+	if _, err := existingRegular(path); err != nil {
+		return err
+	}
+	tmp, err := tempPath(path)
+	if err != nil {
+		return err
+	}
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // extractBudget 限制一次解压实际写出的总字节数与新建的目录数。字节按真实读出的数据计，不信归档头里声明的大小；

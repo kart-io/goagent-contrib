@@ -3,6 +3,7 @@ package practical
 import (
 	"bufio"
 	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -134,6 +135,39 @@ func validatePath(config *FileToolConfig, path string) error {
 		}
 	}
 
+	if err := checkRoots(config, path, realPath); err != nil {
+		return err
+	}
+	// 叶子是链接时，删除、改名、覆盖动的是链接所在目录，那个目录的真实位置也须在根目录内。
+	// 叶子就是根本身（如 BasePath 是链接）时其所在目录必然在根外，不在此列。
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 && !isRoot(config, realPath) {
+		realDir, err := resolvePath(filepath.Dir(path))
+		if err != nil {
+			return agentErrors.Wrapf(err, resolveErrorKind(err), "cannot resolve path %q", path)
+		}
+		if err := checkRoots(config, path, realDir); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// isRoot 判断已解析的 realPath 是否恰为 BasePath 或某个 AllowedPaths 根。
+func isRoot(config *FileToolConfig, realPath string) bool {
+	for _, root := range append([]string{config.BasePath}, config.AllowedPaths...) {
+		if root == "" {
+			continue
+		}
+		if r, err := resolvePath(root); err == nil && r == realPath {
+			return true
+		}
+	}
+	return false
+}
+
+// checkRoots 按 ForbiddenPaths、BasePath、AllowedPaths 判断已解析的 realPath，报错时用调用方给的 path。
+func checkRoots(config *FileToolConfig, path, realPath string) error {
 	for _, forbidden := range config.ForbiddenPaths {
 		in, err := within(realPath, forbidden)
 		if err != nil {
@@ -299,4 +333,69 @@ func isBinary(data []byte) bool {
 
 	// 默认视为二进制
 	return true
+}
+
+// writeFileAtomic 先写同目录临时文件再改名到 dst：中途失败（如子项越界被拒）既不留半成品，也不破坏已有的 dst。
+// 已有 dst 时须可写并沿用其权限，否则按 perm 新建并受 umask 约束，与直接创建 dst 一致。
+// write 须自行关闭其上层写入器（gzip/zip 关闭时才写出尾部），返回的大小因此是完整文件的大小。
+func writeFileAtomic(dst string, perm fs.FileMode, write func(*os.File) error) (os.FileInfo, error) {
+	old, err := existingRegular(dst)
+	if err != nil {
+		return nil, err
+	}
+	name, err := tempPath(dst)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return nil, err
+	}
+	// 以改名成功为准而非 retErr：write 回调 panic 时同样清理临时文件。
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = tmp.Close()
+			_ = os.Remove(name)
+		}
+	}()
+	if old != nil {
+		if err := tmp.Chmod(old.Mode().Perm()); err != nil {
+			return nil, err
+		}
+	}
+	if err := write(tmp); err != nil {
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	if err := os.Rename(name, dst); err != nil {
+		return nil, err
+	}
+	renamed = true
+	return os.Stat(dst)
+}
+
+// existingRegular 返回 dst 处已有的普通文件。改名不看目标自身的写权限，按直接写入的规则探测，只读文件仍不可覆盖。
+func existingRegular(dst string) (fs.FileInfo, error) {
+	old, err := os.Lstat(dst)
+	if err != nil || !old.Mode().IsRegular() {
+		return nil, nil
+	}
+	probe, err := os.OpenFile(dst, os.O_WRONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	_ = probe.Close()
+	return old, nil
+}
+
+// tempPath 返回 dst 同目录下的随机临时名。不带原名，原名接近文件名长度上限时也不会超长。
+func tempPath(dst string) (string, error) {
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(dst), ".tmp-"+hex.EncodeToString(suffix[:])), nil
 }

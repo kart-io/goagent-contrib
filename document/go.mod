@@ -3,8 +3,8 @@ module github.com/kart-io/goagent-contrib/document
 go 1.27.0
 
 require (
-	github.com/kart-io/goagent v0.77.0
-	github.com/kart-io/goagent-contrib/retrieval v0.8.0
+	github.com/kart-io/goagent v0.77.1
+	github.com/kart-io/goagent-contrib/retrieval v0.8.1
 	github.com/stretchr/testify v1.12.1
 )
 

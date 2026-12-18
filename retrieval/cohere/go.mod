@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	github.com/cohere-ai/cohere-go/v2 v2.16.0
-	github.com/kart-io/goagent v0.77.0
-	github.com/kart-io/goagent-contrib/retrieval v0.8.0
+	github.com/kart-io/goagent v0.77.1
+	github.com/kart-io/goagent-contrib/retrieval v0.8.1
 	github.com/stretchr/testify v1.12.1
 )
 

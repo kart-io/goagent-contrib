@@ -3,8 +3,8 @@ module github.com/kart-io/goagent-contrib/management/harness
 go 1.27.0
 
 require (
-	github.com/kart-io/goagent v0.75.0
-	github.com/kart-io/goagent-harness v0.0.0-20261214063626-450a4a94ac73
+	github.com/kart-io/goagent v0.77.1
+	github.com/kart-io/goagent-harness v0.0.0-20261218064225-0a24fe12450b
 	github.com/stretchr/testify v1.12.1
 )
 

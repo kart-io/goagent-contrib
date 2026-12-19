@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/coder/acp-go-sdk v0.13.5
 	github.com/google/uuid v1.6.0
-	github.com/kart-io/goagent v0.77.1
+	github.com/kart-io/goagent v0.79.1
 	github.com/stretchr/testify v1.12.1
 )
 

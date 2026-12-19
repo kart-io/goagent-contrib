@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/go-sql-driver/mysql v1.8.1
-	github.com/kart-io/goagent v0.77.1
+	github.com/kart-io/goagent v0.79.1
 	github.com/stretchr/testify v1.12.1
 	gorm.io/driver/mysql v1.6.0
 	gorm.io/driver/postgres v1.6.3

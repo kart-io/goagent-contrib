@@ -6,6 +6,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	durablepg "github.com/kart-io/goagent-contrib/durable/pgstore"
 	"github.com/kart-io/goagent/codec/json"
+	"github.com/kart-io/goagent/constants"
+	"github.com/kart-io/goagent/core/session"
 	mg "github.com/kart-io/goagent/management"
 	"github.com/stretchr/testify/require"
 	"os"
@@ -148,6 +150,38 @@ func TestHistoryPageBeyond200(t *testing.T) {
 	require.Len(t, page.Items, 100)
 	_, err = s.History(ctx, id, 0, -1, nil)
 	require.ErrorIs(t, err, mg.ErrManagementInvalid)
+}
+
+// 隐藏事件要在数据库里排除，否则限量页被它们占位后会少于 limit 条。
+func TestHistoryLimitSkipsHiddenEvents(t *testing.T) {
+	ctx, s := database(t)
+	types := []string{constants.SessionEventSchema, constants.SessionEventBoundarySnapshot, mg.HistoryHiddenPrefix + "approval", "message/user", "message/user", "message/user"}
+	id := "hist-hidden-" + time.Now().Format("150405.000000000")
+	seedSessionEvents(t, ctx, s, id, 0)
+	_, err := s.pool.Exec(ctx, `UPDATE goagent_session SET last_seq=$2 WHERE id=$1`, id, len(types))
+	require.NoError(t, err)
+	for i, typ := range types {
+		raw, err := json.Marshal(session.Event{Seq: int64(i + 1), Type: typ, Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Data: json.RawMessage(`{}`)})
+		require.NoError(t, err)
+		_, err = s.pool.Exec(ctx, `INSERT INTO goagent_session_event(session_id,seq,type,event) VALUES($1,$2,$3,$4)`, id, i+1, typ, raw)
+		require.NoError(t, err)
+	}
+	for _, tc := range []struct {
+		name  string
+		limit int
+		want  []int64
+	}{{"limited", 2, []int64{4, 5}}, {"unlimited", 0, []int64{4, 5, 6}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := s.History(ctx, id, 0, tc.limit, nil)
+			require.NoError(t, err)
+			var seqs []int64
+			for _, ev := range page.Items {
+				seqs = append(seqs, ev.Seq)
+			}
+			require.Equal(t, tc.want, seqs)
+			require.Equal(t, tc.want[len(tc.want)-1], page.NextSeq)
+		})
+	}
 }
 
 func TestListWithoutLimitReturnsEveryRow(t *testing.T) {

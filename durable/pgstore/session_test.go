@@ -168,7 +168,7 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 		types = append(types, ev.Type)
 	}
 	require.Equal(t, []string{
-		shared.SessionEventTurnStart, shared.SessionEventToolDefinitions, shared.SessionEventUserMessage, shared.SessionEventAssistantMessage,
+		shared.SessionEventSchema, shared.SessionEventTurnStart, shared.SessionEventToolDefinitions, shared.SessionEventUserMessage, shared.SessionEventAssistantMessage,
 		shared.SessionEventToolResult, shared.SessionEventAssistantMessage, shared.SessionEventTurnEnd,
 	}, types)
 	require.Positive(t, snapshots)

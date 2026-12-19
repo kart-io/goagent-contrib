@@ -235,7 +235,7 @@ func (s *Store) History(ctx context.Context, id string, after int64, limit int, 
 	if limit == 0 {
 		size = scanPage
 	}
-	filter := durablepg.EventFilter{Types: types, ExcludeTypes: []string{constants.SessionEventBoundarySnapshot}, ExcludePrefix: mg.HistoryHiddenPrefix}
+	filter := durablepg.EventFilter{Types: types, ExcludeTypes: []string{constants.SessionEventBoundarySnapshot, constants.SessionEventSchema}, ExcludePrefix: mg.HistoryHiddenPrefix}
 	var events []session.Event
 	next := after
 	for {

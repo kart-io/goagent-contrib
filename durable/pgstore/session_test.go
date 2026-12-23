@@ -121,7 +121,9 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 	run := func(ctx context.Context, store *SessionStore, model *toolModel) (string, error) {
 		reg := tools.NewRegistry()
 		require.NoError(t, reg.Register(tool))
-		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{})
+		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{MetadataOverrides: map[string]tools.MetadataOverride{
+			"lookup": {Danger: interfaces.DangerLow, ReadOnly: true},
+		}})
 		require.NoError(t, err)
 		agent, err := builder.Build(ctx, builder.Spec{
 			Client:   model,

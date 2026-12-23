@@ -16,6 +16,7 @@
 package gormstore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -37,7 +38,8 @@ type Config struct {
 	LeaseTTL      time.Duration
 	RenewInterval time.Duration
 	PollInterval  time.Duration
-	// OpTimeout 同时是写事务的时限，默认 3 秒。
+	// OpTimeout 同时是写事务的时限（默认 3 秒）；用于锁与续约时，未设置的默认值
+	// 不超过 (LeaseTTL-2*RenewInterval)/2。
 	OpTimeout    time.Duration
 	ExpiredGrace time.Duration
 	// Owner 写入租约行，仅用于诊断，默认 hostname:pid。
@@ -60,9 +62,6 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	if cfg.RenewDB == nil {
 		cfg.RenewDB = cfg.DB
 	}
-	if cfg.OpTimeout == 0 {
-		cfg.OpTimeout = 3 * time.Second
-	}
 	name := cfg.DB.Name()
 	d, ok := dialects[name]
 	if !ok || cfg.RenewDB.Name() != name {
@@ -71,10 +70,12 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	if err := checkVersion(ctx, cfg.DB, "goagent_gorm_schema", SchemaVersion); err != nil {
 		return nil, err
 	}
-	b := &backend{db: cfg.DB, d: d, opTimeout: cfg.OpTimeout}
+	// leasestore 收原值：未设置时它按 LeaseTTL 收窄续约时限。
+	txTimeout := cmp.Or(cfg.OpTimeout, 3*time.Second)
+	b := &backend{db: cfg.DB, d: d, opTimeout: txTimeout}
 	inner, err := leasestore.New(leasestore.Config{
 		Backend:       b,
-		RenewBackend:  &backend{db: cfg.RenewDB, d: d, opTimeout: cfg.OpTimeout},
+		RenewBackend:  &backend{db: cfg.RenewDB, d: d, opTimeout: txTimeout},
 		LeaseTTL:      cfg.LeaseTTL,
 		RenewInterval: cfg.RenewInterval,
 		PollInterval:  cfg.PollInterval,

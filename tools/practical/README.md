@@ -2,6 +2,23 @@
 
 > 数据库查询工具位于子模块 `github.com/kart-io/goagent-contrib/tools/database`（`database.NewDatabaseQueryTool`，含 MySQL、PostgreSQL、SQLite 驱动，其中 SQLite 需要 cgo）。
 
+## 只读声明需宿主确认
+
+本模块的 `file_read`、`file_watch`、`web_scraper` 自报只读，但 goagent v0.80.0 的 `tools.Dispatcher` 只认宿主登记的值。未登记时它们按非只读处理：污点上下文中的调用转人工审批，中断的调用不会自动重试。确认后在 `DispatchConfig.MetadataOverrides` 中登记：
+
+```go
+dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{
+    MetadataOverrides: map[string]tools.MetadataOverride{
+        "file_read":  {Danger: interfaces.DangerLow, ReadOnly: true},
+        "file_watch": {Danger: interfaces.DangerLow, ReadOnly: true},
+        // 覆盖是整体替换，漏掉 UntrustedOutput 会清除网页内容的不可信标记。
+        "web_scraper": {Danger: interfaces.DangerLow, ReadOnly: true, UntrustedOutput: true},
+    },
+})
+```
+
+用 `builder` 装配裸工具时，同样的内容填在 `builder.Spec.ToolOverrides`。
+
 ## ⚠️ 安全警告
 
 **必须使用参数化查询！永远不要直接拼接用户输入到 SQL 查询中。**

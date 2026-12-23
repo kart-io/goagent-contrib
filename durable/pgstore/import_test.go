@@ -38,7 +38,7 @@ func TestImportFileStore(t *testing.T) {
 	require.ErrorIs(t, err, durable.ErrApprovalRequired)
 	approvalKey := snap.Key
 	// 作用域数据不导入。
-	unlock, err := files.Scope("evidence").Lock(ctx, "e")
+	_, unlock, err := files.Scope("evidence").Lock(ctx, "e")
 	require.NoError(t, err)
 	require.NoError(t, files.Scope("evidence").Save(ctx, "e", &durable.Snapshot{RunID: "e", Version: "v1", Data: json.RawMessage(`{}`)}))
 	require.NoError(t, unlock())

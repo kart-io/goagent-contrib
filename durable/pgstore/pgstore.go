@@ -16,6 +16,7 @@
 package pgstore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -48,9 +49,11 @@ type Config struct {
 	// busy-loop on the database.
 	PollInterval time.Duration
 	// OpTimeout bounds internal operations (acquire, unlock, renew) and is also
-	// the statement_timeout of write transactions; the default is 3s. 0 selects
-	// the default; it cannot mean "no timeout", because an unbounded database
-	// call would stall lease renewal and shutdown.
+	// the statement_timeout of write transactions; the default is 3s, and for
+	// internal operations at most (LeaseTTL-2*RenewInterval)/2. It must be below
+	// LeaseTTL-2*RenewInterval. 0 selects the default; it cannot mean "no
+	// timeout", because an unbounded database call would stall lease renewal and
+	// shutdown.
 	OpTimeout time.Duration
 	// ExpiredGrace is how long an expired lease row is kept before cleanup; the
 	// default is 10*LeaseTTL. 0 selects the default; it cannot mean "keep
@@ -78,9 +81,6 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	if cfg.RenewPool == nil {
 		cfg.RenewPool = cfg.Pool
 	}
-	if cfg.OpTimeout == 0 {
-		cfg.OpTimeout = 3 * time.Second
-	}
 	var version int
 	if err := cfg.Pool.QueryRow(ctx, `SELECT version FROM goagent_durable_schema`).Scan(&version); err != nil {
 		return nil, fmt.Errorf("读取 pgstore 表结构版本失败：%w", err)
@@ -88,10 +88,12 @@ func New(ctx context.Context, cfg Config) (*Store, error) {
 	if version != SchemaVersion {
 		return nil, fmt.Errorf("pgstore 表结构版本为 %d，需要 %d", version, SchemaVersion)
 	}
-	b := &backend{pool: cfg.Pool, opTimeout: cfg.OpTimeout}
+	// leasestore 收原值：未设置时它按 LeaseTTL 收窄续约时限。
+	txTimeout := cmp.Or(cfg.OpTimeout, 3*time.Second)
+	b := &backend{pool: cfg.Pool, opTimeout: txTimeout}
 	inner, err := leasestore.New(leasestore.Config{
 		Backend:       b,
-		RenewBackend:  &backend{pool: cfg.RenewPool, opTimeout: cfg.OpTimeout},
+		RenewBackend:  &backend{pool: cfg.RenewPool, opTimeout: txTimeout},
 		LeaseTTL:      cfg.LeaseTTL,
 		RenewInterval: cfg.RenewInterval,
 		PollInterval:  cfg.PollInterval,

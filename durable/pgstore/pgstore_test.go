@@ -19,6 +19,7 @@ import (
 
 	"github.com/kart-io/goagent/core/durable"
 	"github.com/kart-io/goagent/core/durable/leasestore"
+	"github.com/kart-io/goagent/core/durable/leasestore/backendtest"
 	"github.com/kart-io/goagent/core/durable/storetest"
 )
 
@@ -119,6 +120,18 @@ func TestConformance(t *testing.T) {
 	}})
 }
 
+func TestBackendContract(t *testing.T) {
+	testDSN(t)
+	backendtest.Run(t, func(t *testing.T) backendtest.Backends {
+		dsn, schema := newSchema(t)
+		b := &backend{pool: newPool(t, dsn, schema), opTimeout: 3 * time.Second}
+		return backendtest.Backends{Backend: b, Session: b, Expire: func(t *testing.T, ns, id string) {
+			_, err := b.pool.Exec(context.Background(), `UPDATE goagent_durable_lease SET expires_at = now() - interval '1 second' WHERE ns = $1 AND id = $2`, ns, id)
+			require.NoError(t, err)
+		}}
+	})
+}
+
 func TestSchemaVersionMismatch(t *testing.T) {
 	dsn, schema := newSchema(t)
 	pool := newPool(t, dsn, schema)
@@ -132,21 +145,21 @@ func TestClosedRejectsLock(t *testing.T) {
 	dsn, schema := newSchema(t)
 	s := newStore(t, dsn, schema)
 	require.NoError(t, s.Close(context.Background()))
-	_, err := s.Lock(context.Background(), "run")
+	_, _, err := s.Lock(context.Background(), "run")
 	require.ErrorIs(t, err, ErrClosed)
 }
 
 func TestCloseReleasesAfterTimeout(t *testing.T) {
 	dsn, schema := newSchema(t)
 	a, b := newStore(t, dsn, schema), newStore(t, dsn, schema)
-	_, err := a.Lock(context.Background(), "run")
+	_, _, err := a.Lock(context.Background(), "run")
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	require.ErrorIs(t, a.Close(ctx), context.DeadlineExceeded)
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel2()
-	unlock, err := b.Lock(ctx2, "run")
+	_, unlock, err := b.Lock(ctx2, "run")
 	require.NoError(t, err, "Close 超时后应释放剩余租约，其他实例无需等待 TTL")
 	require.NoError(t, unlock())
 }
@@ -176,7 +189,7 @@ func TestProcessCrashTakeover(t *testing.T) {
 		runner := &durable.Runner{Store: s, Version: "v1", Steps: crashSteps(nil)}
 		_, err := runner.Run(context.Background(), "order", json.RawMessage(`{}`), "")
 		require.ErrorIs(t, err, durable.ErrApprovalRequired)
-		_, err = s.Lock(context.Background(), "order")
+		_, _, err = s.Lock(context.Background(), "order")
 		require.NoError(t, err)
 		os.Exit(3)
 	}
@@ -225,7 +238,7 @@ func TestPrimaryRestart(t *testing.T) {
 	}
 	dsn, schema := newSchema(t)
 	s := newStore(t, dsn, schema)
-	unlock, err := s.Lock(context.Background(), "run")
+	_, unlock, err := s.Lock(context.Background(), "run")
 	require.NoError(t, err)
 	out, err := exec.Command("docker", "restart", container).CombinedOutput()
 	require.NoError(t, err, string(out))
@@ -280,7 +293,7 @@ func TestAcquireUncertainCommitCleanup(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
 
 	armed.Store(true)
-	_, err = s.Lock(context.Background(), "run")
+	_, _, err = s.Lock(context.Background(), "run")
 	require.Error(t, err)
 	require.False(t, armed.Load(), "COMMIT 应已发出")
 	var n int
@@ -305,7 +318,7 @@ func TestSyncCommit(t *testing.T) {
 	s, err := New(context.Background(), Config{Pool: pool, LeaseTTL: time.Minute})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
-	unlock, err := s.Lock(context.Background(), "run")
+	_, unlock, err := s.Lock(context.Background(), "run")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = unlock() })
 

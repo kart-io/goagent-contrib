@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -112,16 +113,28 @@ func (b *backend) ReleaseLease(ctx context.Context, l leasestore.Lease) error {
 	})
 }
 
-func (b *backend) RenewLeases(ctx context.Context, leases []leasestore.Lease, ttl time.Duration) error {
+func (b *backend) RenewLeases(ctx context.Context, leases []leasestore.Lease, ttl time.Duration) ([]leasestore.Lease, error) {
 	nss, ids, tokens := make([]string, len(leases)), make([]string, len(leases)), make([]string, len(leases))
 	for i, l := range leases {
 		nss[i], ids[i], tokens[i] = l.NS, l.ID, l.Token
 	}
-	_, err := b.pool.Exec(ctx, `UPDATE goagent_durable_lease AS l
+	rows, err := b.pool.Query(ctx, `UPDATE goagent_durable_lease AS l
 SET expires_at = now() + $4 * interval '1 millisecond'
 FROM unnest($1::text[], $2::text[], $3::text[]) AS h(ns, id, token)
-WHERE l.ns = h.ns AND l.id = h.id AND l.token = h.token`, nss, ids, tokens, ttl.Milliseconds())
-	return err
+WHERE l.ns = h.ns AND l.id = h.id AND l.token = h.token
+RETURNING l.ns, l.id, l.token`, nss, ids, tokens, ttl.Milliseconds())
+	if err != nil {
+		return nil, err
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowToStructByPos[leasestore.Lease])
+	if err != nil {
+		return nil, err
+	}
+	renewed := make(map[leasestore.Lease]bool, len(held))
+	for _, l := range held {
+		renewed[l] = true
+	}
+	return slices.DeleteFunc(slices.Clone(leases), func(l leasestore.Lease) bool { return renewed[l] }), nil
 }
 
 func (b *backend) DeleteExpiredLeases(ctx context.Context, grace time.Duration) error {

@@ -143,7 +143,8 @@ func TestNativeKeepsPluginToolExecution(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, host.Start(context.Background()))
 			t.Cleanup(func() { require.NoError(t, host.Stop(context.Background())) })
-			spec, err := plugin.Compose(context.Background(), host, builder.Spec{Client: client, Loop: builder.LoopConfig{MaxIterations: 4}})
+			spec, err := plugin.Compose(context.Background(), host, builder.Spec{Client: client, Loop: builder.LoopConfig{MaxIterations: 4},
+				ToolOverrides: map[string]tools.MetadataOverride{"probe_tool": {Danger: interfaces.DangerLow, ReadOnly: true}}})
 			require.NoError(t, err)
 			agent, err := builder.Build(context.Background(), spec)
 			require.NoError(t, err)

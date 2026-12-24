@@ -10,6 +10,8 @@ RemoveScope 与 PruneRemoved 获锁后重新判定墓碑，重复操作不会因
 
 获取顺序为 scope 共享锁 → lease 排他锁 → 行锁；清理只取 lease 锁与行锁，不请求 scope 锁，也不因 scope 墓碑跳过清理。lease 使用双 int 键，scope 使用单 bigint 键，两种锁空间互不重叠；哈希碰撞仅增加串行等待，不改变实际行匹配。
 
+`OpTimeout` 未设置时为 3 秒；用于锁与续约时不超过 `(LeaseTTL-2*RenewInterval)/2`，写事务时限保持 3 秒。显式设置的值须小于 `LeaseTTL-2*RenewInterval`，否则 `New` 报错。
+
 清理仍受 `OpTimeout` 限制。数据库不可用、等待超时或清理自身提交结果不确定时，通过 `OnError("delete_lease", err)` 报告，残留租约由 TTL 兜底；这不是无限等待或保证清理必达的协议。串行化要求并发获取者也使用相同租约锁，混用旧实现时不具备该保证。
 
 Lock 的获取尝试同时受调用方 context 和 `OpTimeout` 限制，连接池、scope/lease advisory 等待可以被取消。尚未尝试 INSERT 的失败无需清理；一旦尝试写入，任何错误都以 `leasestore.Uncertain` 返回，引擎随即触发独立 `OpTimeout` 的按 token 补偿，调用方取消不会取消补偿。COMMIT 已成功而调用方在登记持有者前取消时，也先清理自身 token 再释放 gate，不登记 owners。取消返回的错误同时包装 `ErrLockUnavailable` 和调用方的 `context.Canceled` / `context.DeadlineExceeded`。因此发生写入不确定性时，返回可能晚于调用方期限，最长还要等待一次补偿期限；成功登记之后的取消仍由调用方负责 unlock。

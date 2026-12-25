@@ -144,7 +144,7 @@ func TestCompletedRunUsageQueriesDoNotWriteAndDoNotDoubleCount(t *testing.T) {
 	boundary.Snapshot = json.RawMessage(`{"version":"损坏格式","run_id":"wrong","data":{}}`)
 	ev, err := session.NewEvent(constants.SessionEventBoundarySnapshot, boundary)
 	require.NoError(t, err)
-	unlock, err := f.cfg.Sessions.Lock(f.ctx, se.LogID, session.DurableLockName(boundary.ID))
+	_, unlock, err := f.cfg.Sessions.Lock(f.ctx, se.LogID, session.DurableLockName(boundary.ID))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, unlock()) }()
 	_, err = f.cfg.Sessions.Append(f.ctx, se.LogID, before[len(before)-1].Seq, ev)

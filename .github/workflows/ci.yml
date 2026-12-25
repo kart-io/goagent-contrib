@@ -10,6 +10,35 @@ permissions:
   contents: read
 
 jobs:
+  # 使用者按各模块 go.mod 独立编译，不经 go.work；下面的 module 作业用 go.work 联调，
+  # 掩盖不了 go.mod 过期（需要 go mod tidy）或版本组合不可用的问题，所以单独以 GOWORK=off 逐模块检查。
+  isolated:
+    name: GOWORK=off 独立编译
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+          cache: false
+
+      - name: go mod tidy 无差异并 vet
+        env:
+          GOWORK: 'off'
+        run: |
+          status=0
+          while IFS= read -r mod; do
+            dir="$(dirname "$mod")"
+            echo "::group::$dir"
+            if ! (cd "$dir" && go mod tidy -diff && go vet ./...); then
+              echo "::error title=独立编译失败::$dir 在 GOWORK=off 下 go.mod 需要更新或无法编译"
+              status=1
+            fi
+            echo "::endgroup::"
+          done < <(find . -name go.mod -not -path './.git/*' | sort)
+          exit $status
+
   module:
     name: ${{ matrix.module }}
     runs-on: ubuntu-latest

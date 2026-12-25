@@ -2,7 +2,7 @@ module github.com/kart-io/goagent-contrib/tools/search
 
 go 1.27.0
 
-require github.com/kart-io/goagent v0.75.0
+require github.com/kart-io/goagent v0.82.1
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

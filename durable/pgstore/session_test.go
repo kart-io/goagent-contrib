@@ -70,7 +70,7 @@ func TestSessionSnapshotRequiresLock(t *testing.T) {
 	_, err = s.Read(ctx, "s", 0)
 	require.ErrorIs(t, err, session.ErrSessionNotFound)
 
-	unlock, err := s.Lock(ctx, "s", session.DurableLockName("op"))
+	_, unlock, err := s.Lock(ctx, "s", session.DurableLockName("op"))
 	require.NoError(t, err)
 	last, err := s.Append(ctx, "s", 0, msg, snap)
 	require.NoError(t, err)

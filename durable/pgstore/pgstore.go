@@ -50,8 +50,9 @@ type Config struct {
 	PollInterval time.Duration
 	// OpTimeout bounds internal operations (acquire, unlock, renew) and is also
 	// the statement_timeout of write transactions; the default is 3s, and for
-	// internal operations at most (LeaseTTL-2*RenewInterval)/2. It must be below
-	// LeaseTTL-2*RenewInterval. 0 selects the default; it cannot mean "no
+	// internal operations at most (LeaseTTL-2*RenewInterval)/2. New requires
+	// OpTimeout < LeaseTTL-2*RenewInterval and 2*OpTimeout <
+	// LeaseTTL-RenewInterval. 0 selects the default; it cannot mean "no
 	// timeout", because an unbounded database call would stall lease renewal and
 	// shutdown.
 	OpTimeout time.Duration

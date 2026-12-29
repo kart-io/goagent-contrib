@@ -39,7 +39,8 @@ type Config struct {
 	RenewInterval time.Duration
 	PollInterval  time.Duration
 	// OpTimeout 同时是写事务的时限（默认 3 秒）；用于锁与续约时，未设置的默认值
-	// 不超过 (LeaseTTL-2*RenewInterval)/2。
+	// 不超过 (LeaseTTL-2*RenewInterval)/2。显式设置时须满足 OpTimeout < LeaseTTL-2*RenewInterval
+	// 且 2*OpTimeout < LeaseTTL-RenewInterval，否则 New 报错。
 	OpTimeout    time.Duration
 	ExpiredGrace time.Duration
 	// Owner 写入租约行，仅用于诊断，默认 hostname:pid。

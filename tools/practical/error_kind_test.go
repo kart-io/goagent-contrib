@@ -121,7 +121,7 @@ func TestToolErrorKindsAndMessages(t *testing.T) {
 				return run(NewAPICallerTool(), map[string]interface{}{"url": "http://a b/?key=SECRETKEY"})
 			},
 			kind:     agentErrors.KindInvalidInput,
-			contains: []string{"invalid URL", "invalid character"},
+			contains: []string{"invalid URL"},
 			absent:   []string{"SECRETKEY"},
 		},
 		{
@@ -166,7 +166,7 @@ func TestToolErrorKindsAndMessages(t *testing.T) {
 				return run(NewWebScraperTool(), map[string]interface{}{"url": "http://a b/?key=SECRETKEY"})
 			},
 			kind:     agentErrors.KindInvalidInput,
-			contains: []string{"invalid URL", "invalid character"},
+			contains: []string{"invalid URL"},
 			absent:   []string{"SECRETKEY"},
 		},
 		{

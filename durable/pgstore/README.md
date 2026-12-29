@@ -10,7 +10,7 @@ RemoveScope 与 PruneRemoved 获锁后重新判定墓碑，重复操作不会因
 
 获取顺序为 scope 共享锁 → lease 排他锁 → 行锁；清理只取 lease 锁与行锁，不请求 scope 锁，也不因 scope 墓碑跳过清理。lease 使用双 int 键，scope 使用单 bigint 键，两种锁空间互不重叠；哈希碰撞仅增加串行等待，不改变实际行匹配。
 
-`OpTimeout` 未设置时为 3 秒；用于锁与续约时不超过 `(LeaseTTL-2*RenewInterval)/2`，写事务时限保持 3 秒。显式设置的值须小于 `LeaseTTL-2*RenewInterval`，否则 `New` 报错。
+`OpTimeout` 未设置时为 3 秒；用于锁与续约时不超过 `(LeaseTTL-2*RenewInterval)/2`，写事务时限保持 3 秒。显式设置的值须满足 `OpTimeout < LeaseTTL-2*RenewInterval` 且 `2*OpTimeout < LeaseTTL-RenewInterval`，否则 `New` 报错。
 
 清理仍受 `OpTimeout` 限制。数据库不可用、等待超时或清理自身提交结果不确定时，通过 `OnError("delete_lease", err)` 报告，残留租约由 TTL 兜底；这不是无限等待或保证清理必达的协议。串行化要求并发获取者也使用相同租约锁，混用旧实现时不具备该保证。
 

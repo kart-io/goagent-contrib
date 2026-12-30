@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,15 @@ import (
 	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
+
+// unionKeyword 匹配作为独立单词的 UNION，不论两侧是空白、括号还是紧跟在数字之后（1UNION）。
+var unionKeyword = regexp.MustCompile(`(?i)(?:^|[^a-z_])union(?:[^a-z0-9_]|$)`)
+
+// alwaysTrueCondition 匹配 OR/AND 后面的 1=1、'1'='1'、TRUE 等恒真条件，允许其间有任意空白和左括号。
+// 1 和 TRUE 之前必须有分隔，否则 or1=1 这样的列名会被误拦。
+var alwaysTrueCondition = regexp.MustCompile(
+	`(?i)(?:^|[^a-z_])(?:or|and)(?:[\s\v(]+(?:1[\s\v]*=[\s\v]*1|true\b)` +
+		`|[\s\v(]*(?:'1'[\s\v]*=[\s\v]*'1'|"1"[\s\v]*=[\s\v]*"1"|` + "`1`[\\s\\v]*=[\\s\\v]*`1`" + `))`)
 
 // sanitizeQuery performs SQL query sanitization checks.
 //
@@ -46,10 +56,9 @@ import (
 // - Query logging and monitoring
 func sanitizeQuery(query string) error {
 	query = strings.TrimSpace(query)
-	upperQuery := strings.ToUpper(query)
 
 	// Check for multiple statements (basic check)
-	if strings.Contains(query, ";") && !strings.HasSuffix(query, ";") {
+	if strings.Contains(strings.TrimRight(query, "; \t\r\n"), ";") {
 		return agentErrors.New(agentErrors.KindInvalidInput, "multiple SQL statements not allowed")
 	}
 
@@ -59,27 +68,13 @@ func sanitizeQuery(query string) error {
 	}
 
 	// Check for UNION-based injection
-	if strings.Contains(upperQuery, " UNION ") || strings.Contains(upperQuery, " UNION ALL ") {
+	if unionKeyword.MatchString(query) {
 		return agentErrors.New(agentErrors.KindInvalidInput, "UNION statements not allowed for security")
 	}
 
 	// Check for obvious boolean-based injection patterns
-	dangerousPatterns := []string{
-		" OR 1=1",
-		" OR '1'='1'",
-		` OR "1"="1"`,
-		" OR `1`=`1`",
-		" AND 1=1",
-		" AND '1'='1'",
-		` AND "1"="1"`,
-		" AND `1`=`1`",
-		" OR TRUE",
-		" AND TRUE",
-	}
-	for _, pattern := range dangerousPatterns {
-		if strings.Contains(upperQuery, pattern) {
-			return agentErrors.New(agentErrors.KindInvalidInput, "suspicious boolean expression detected")
-		}
+	if alwaysTrueCondition.MatchString(query) {
+		return agentErrors.New(agentErrors.KindInvalidInput, "suspicious boolean expression detected")
 	}
 
 	return nil
@@ -169,7 +164,7 @@ func (t *DatabaseQueryTool) ArgsSchema() string {
 			},
 			"max_rows": map[string]interface{}{
 				"type":        "integer",
-				"default":     100,
+				"default":     t.maxRows,
 				"description": "Maximum rows to return",
 			},
 			"timeout": map[string]interface{}{

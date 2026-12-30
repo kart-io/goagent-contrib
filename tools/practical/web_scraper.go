@@ -258,7 +258,12 @@ func (t *WebScraperTool) parseInput(input interface{}) (*webScraperParams, error
 		if extractMeta, ok := v["extract_metadata"].(bool); ok {
 			params.ExtractMetadata = extractMeta
 		}
-		if maxLen, ok := v["max_content_length"].(float64); ok {
+		switch maxLen := v["max_content_length"].(type) {
+		case float64:
+			params.MaxContentLength = int(maxLen)
+		case int:
+			params.MaxContentLength = maxLen
+		case int64:
 			params.MaxContentLength = int(maxLen)
 		}
 	case string:

@@ -110,7 +110,7 @@ output, err := caller.Execute(ctx, &interfaces.ToolInput{
 - 认证：`auth.type` 与 `auth.credentials` 的字段对应为 `basic`（`username`、`password`）、`bearer`（`token`）、`api_key`（`key`，另有 `location`、`name`）、`oauth2`（`access_token`，只是把它作为 Bearer 令牌发送，不做 OAuth 流程）。
 - 限流：每个工具实例每分钟最多 100 次调用，超出返回 `KindRateLimited` 错误。
 - 超时：`timeout` 是每次尝试的秒数，默认 30，负值返回错误。它不限制含重试的总时长，总时长用 `ctx` 控制。
-- 重试：网络错误和 5xx 响应会重试，对 `POST`、`PUT`、`DELETE`、`PATCH` 也一样，接口不幂等时可能重复提交。`retry.max_attempts` 是含首次在内的总次数；`retry`、`timeout`、`follow_redirects` 都用默认值时最多请求 4 次。
+- 重试：网络错误和 5xx 响应会重试，对 `POST`、`PUT`、`DELETE`、`PATCH` 也一样，接口不幂等时可能重复提交。`retry.max_attempts` 是含首次在内的总次数，默认 3。
 - 重定向：默认跟随。`follow_redirects` 为 `false` 时原样返回 3xx 响应，目标地址在结果的 `headers` 里。
 - 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟，满了先淘汰最早写入的；命中时结果里 `cached` 为 `true`。缓存键由 `url`、`params`、`headers`、`auth` 和 `follow_redirects` 算出。命中的结果之间共用 `headers` 和 `body`，要修改先复制。
 
@@ -118,7 +118,7 @@ output, err := caller.Execute(ctx, &interfaces.ToolInput{
 
 ## web_scraper
 
-只发 GET 请求，只接受 `http` 和 `https` 地址，最多跟随 10 次重定向。`url` 必填；`selectors` 可以用 CSS 选择器指定 `title`、`content`、`links`、`images` 和自定义字段 `custom`；`extract_metadata` 默认 `true`；`max_content_length` 默认 10000，在 Go 代码里直接构造参数时须传 `float64`，传 `int` 会被忽略。
+只发 GET 请求，只接受 `http` 和 `https` 地址，最多跟随 10 次重定向。`url` 必填；`selectors` 可以用 CSS 选择器指定 `title`、`content`、`links`、`images` 和自定义字段 `custom`；`extract_metadata` 默认 `true`；`max_content_length` 默认 10000。
 
 ```go
 scraper := practical.NewWebScraperTool()

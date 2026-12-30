@@ -105,3 +105,34 @@ func TestAPICallerRejectsNegativeTimeout(t *testing.T) {
 	_, err := callAPI(NewAPICallerTool(), map[string]any{"url": "http://127.0.0.1:1", "timeout": -1})
 	require.Equal(t, agentErrors.KindInvalidInput, agentErrors.KindOf(err))
 }
+
+// 不传 retry 与显式传默认值 3 的总尝试次数须一致。
+func TestAPICallerDefaultAttempts(t *testing.T) {
+	for name, args := range map[string]map[string]any{
+		"不传 retry": {},
+		"显式传 3":    {"retry": map[string]any{"max_attempts": 3}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			defer srv.Close()
+			args["url"] = srv.URL
+			_, err := callAPI(NewAPICallerTool(), args)
+			require.Error(t, err)
+			require.EqualValues(t, 3, requests.Load())
+		})
+	}
+}
+
+// 模型传来的数字是 float64，Go 调用方通常写 int，两者都须生效。
+func TestWebScraperMaxContentLengthTypes(t *testing.T) {
+	for _, v := range []any{5, int64(5), float64(5)} {
+		params, err := NewWebScraperTool().parseInput(map[string]any{"url": "https://example.com", "max_content_length": v})
+		require.NoError(t, err)
+		require.Equal(t, 5, params.MaxContentLength, "%T", v)
+	}
+}

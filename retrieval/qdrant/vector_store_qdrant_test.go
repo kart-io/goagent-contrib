@@ -2,8 +2,10 @@ package qdrant
 
 import (
 	"context"
+	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -11,83 +13,39 @@ import (
 	"github.com/kart-io/goagent/interfaces"
 )
 
+// newTestStore 连接 GOAGENT_TEST_QDRANT_ADDR 指定的服务并使用独立集合。未设置时跳过；设置了就必须连上，不能把故障当成跳过。
+func newTestStore(t *testing.T, config QdrantConfig) *QdrantVectorStore {
+	t.Helper()
+	config.URL = os.Getenv("GOAGENT_TEST_QDRANT_ADDR")
+	if config.URL == "" {
+		t.Skip("real service endpoint not configured: GOAGENT_TEST_QDRANT_ADDR")
+	}
+	config.CollectionName = "goagent_test_" + uuid.NewString()
+	store, err := NewQdrantVectorStore(context.Background(), config)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		// 被测用例可能已关闭 store，所以用新连接清理。
+		cleaner, err := NewQdrantVectorStore(context.Background(), config)
+		require.NoError(t, err)
+		defer func() { _ = cleaner.Close() }()
+		require.NoError(t, cleaner.client.DeleteCollection(context.Background(), config.CollectionName))
+	})
+	return store
+}
+
 // TestQdrantVectorStore_Configuration tests Qdrant configuration validation
 func TestQdrantVectorStore_Configuration(t *testing.T) {
-	// 跳过需要真实 Qdrant 连接的测试
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
+	_, err := NewQdrantVectorStore(context.Background(), QdrantConfig{URL: "localhost:6334"})
+	require.ErrorContains(t, err, "collection name is required")
 
-	ctx := context.Background()
-
-	tests := []struct {
-		name        string
-		config      QdrantConfig
-		wantErr     bool
-		errContains string
-	}{
-		{
-			name: "valid config with all fields",
-			config: QdrantConfig{
-				URL:            "localhost:6334",
-				CollectionName: "test_collection",
-				VectorSize:     384,
-				Distance:       "cosine",
-			},
-			wantErr: false,
-		},
-		{
-			name: "valid config with defaults",
-			config: QdrantConfig{
-				CollectionName: "test_collection",
-			},
-			wantErr: false,
-		},
-		{
-			name: "missing collection name",
-			config: QdrantConfig{
-				URL: "localhost:6334",
-			},
-			wantErr:     true,
-			errContains: "collection name is required",
-		},
-		{
-			name: "euclidean distance",
-			config: QdrantConfig{
-				CollectionName: "test_collection",
-				Distance:       "euclidean",
-			},
-			wantErr: false,
-		},
-		{
-			name: "dot distance",
-			config: QdrantConfig{
-				CollectionName: "test_collection",
-				Distance:       "dot",
-			},
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Note: This test will try to connect to Qdrant, so it may fail if Qdrant is not running
-			// In real scenarios, we'd mock the Qdrant client
-			_, err := NewQdrantVectorStore(ctx, tt.config)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				if tt.errContains != "" {
-					assert.Contains(t, err.Error(), tt.errContains)
-				}
-			} else {
-				// If Qdrant is not running, we expect connection error
-				// which is different from configuration error
-				if err != nil {
-					// Check that it's not a configuration error
-					assert.NotContains(t, err.Error(), "collection name is required")
-				}
-			}
+	for name, config := range map[string]QdrantConfig{
+		"全部字段": {VectorSize: 384, Distance: "cosine"},
+		"默认值":  {},
+		"欧氏距离": {Distance: "euclidean"},
+		"点积":   {Distance: "dot"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, newTestStore(t, config).Close())
 		})
 	}
 }
@@ -153,23 +111,13 @@ func TestQdrantVectorStore_ConvertToQdrantValue(t *testing.T) {
 
 // TestQdrantVectorStore_DocumentOperations tests document CRUD operations
 func TestQdrantVectorStore_DocumentOperations(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
 	// Create test store
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_collection_ops",
-		VectorSize:     100,
-		Distance:       "cosine",
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
+		Distance:   "cosine",
 	})
-	// If Qdrant is not running, skip the test
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	// Test documents
@@ -202,7 +150,7 @@ func TestQdrantVectorStore_DocumentOperations(t *testing.T) {
 	}
 
 	// Test Add
-	err = store.Add(ctx, docs, vectors)
+	err := store.Add(ctx, docs, vectors)
 	require.NoError(t, err)
 
 	// Test Search
@@ -222,20 +170,11 @@ func TestQdrantVectorStore_DocumentOperations(t *testing.T) {
 
 // TestQdrantVectorStore_AddDocuments tests AddDocuments with auto-embedding
 func TestQdrantVectorStore_AddDocuments(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_add_docs",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	docs := []*interfaces.Document{
@@ -243,64 +182,41 @@ func TestQdrantVectorStore_AddDocuments(t *testing.T) {
 		retrieval.NewDocument("Test document two", map[string]interface{}{"id": "2"}),
 	}
 
-	err = store.AddDocuments(ctx, docs)
-	if err != nil {
-		// May fail if Qdrant not running
-		t.Logf("AddDocuments failed (expected if Qdrant not running): %v", err)
-	}
+	err := store.AddDocuments(ctx, docs)
+	require.NoError(t, err)
 }
 
 // TestQdrantVectorStore_Search tests various search scenarios
 func TestQdrantVectorStore_Search(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_search",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	// Test empty search
 	results, err := store.Search(ctx, "test query", 5)
-	if err == nil {
-		assert.NotNil(t, results)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, results)
 
 	// Test search with zero topK (should use default)
 	results, err = store.SearchByVector(ctx, make([]float32, 100), 0)
-	if err == nil {
-		assert.NotNil(t, results)
-	}
+	require.NoError(t, err)
+	assert.Empty(t, results)
 }
 
 // TestQdrantVectorStore_EmptyOperations tests operations on empty collections
 func TestQdrantVectorStore_EmptyOperations(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_empty_ops",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	// Test operations with empty inputs
-	err = store.Add(ctx, []*interfaces.Document{}, [][]float32{})
+	err := store.Add(ctx, []*interfaces.Document{}, [][]float32{})
 	assert.NoError(t, err)
 
 	err = store.Delete(ctx, []string{})
@@ -312,20 +228,11 @@ func TestQdrantVectorStore_EmptyOperations(t *testing.T) {
 
 // TestQdrantVectorStore_BatchOperations tests batch processing
 func TestQdrantVectorStore_BatchOperations(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_batch",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	// Create large batch (more than batch size of 100)
@@ -345,28 +252,17 @@ func TestQdrantVectorStore_BatchOperations(t *testing.T) {
 	}
 
 	// Test batch add
-	err = store.Add(ctx, docs, vectors)
-	if err != nil {
-		t.Logf("Batch add failed (expected if Qdrant not running): %v", err)
-	}
+	err := store.Add(ctx, docs, vectors)
+	require.NoError(t, err)
 }
 
 // TestQdrantVectorStore_ErrorCases tests error handling
 func TestQdrantVectorStore_ErrorCases(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
 	ctx := context.Background()
 
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_errors",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 	defer store.Close()
 
 	// Test mismatched docs and vectors
@@ -378,30 +274,19 @@ func TestQdrantVectorStore_ErrorCases(t *testing.T) {
 		make([]float32, 100),
 	}
 
-	err = store.Add(ctx, docs, vectors)
+	err := store.Add(ctx, docs, vectors)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "number of documents and vectors must match")
 }
 
 // TestQdrantVectorStore_Close tests cleanup
 func TestQdrantVectorStore_Close(t *testing.T) {
-	// Skip if not running integration tests
-	if testing.Short() {
-		t.Skip("Skipping integration test")
-	}
-
-	ctx := context.Background()
-
-	store, err := NewQdrantVectorStore(ctx, QdrantConfig{
-		CollectionName: "test_close",
-		VectorSize:     100,
+	store := newTestStore(t, QdrantConfig{
+		VectorSize: 100,
 	})
-	if err != nil {
-		t.Skipf("Qdrant not available: %v", err)
-	}
 
 	// Test close
-	err = store.Close()
+	err := store.Close()
 	assert.NoError(t, err)
 
 	// Test close again (should be idempotent)

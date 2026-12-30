@@ -83,8 +83,8 @@ jobs:
           - tools/database
           - tools/practical
           - tools/search
-    # pgstore、gormstore 和 management 使用真实数据库；每个矩阵任务独享服务容器。
-    # cache/redis、memory/pgvector、memory/qdrant 与 integration/distributedmemory 在 CI 中没有 Redis、pgvector、Qdrant 服务，外部服务测试跳过，只覆盖编译、vet 与 lint。
+    # 存储类模块使用真实服务；每个矩阵任务独享服务容器。
+    # Redis 主从与 Cluster 的用例需要专门的拓扑，由 redis 作业运行 scripts/test-redis.sh。
     services:
       postgres:
         image: postgres:17.6-alpine
@@ -109,10 +109,45 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 60
+      pgvector:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      # 镜像里没有 curl，用 bash 探测端口
+      qdrant:
+        image: qdrant/qdrant:v1.20.2
+        ports:
+          - 6334:6334
+        options: >-
+          --tmpfs /qdrant/storage
+          --health-cmd "bash -c ': > /dev/tcp/127.0.0.1/6334'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
       GOAGENT_PGSTORE_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       GOAGENT_GORMSTORE_PG_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       GOAGENT_GORMSTORE_MYSQL_DSN: root:test@tcp(127.0.0.1:3306)/mysql
+      GOAGENT_PGVECTOR_DSN: postgres://postgres:test@127.0.0.1:5433/postgres?sslmode=disable
+      GOAGENT_REDIS_ADDR: 127.0.0.1:6379
+      GOAGENT_QDRANT_ADDR: 127.0.0.1:6334
+      GOAGENT_TEST_QDRANT_ADDR: 127.0.0.1:6334
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -149,6 +184,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: 安装 vector 扩展
+        run: psql "$GOAGENT_PGVECTOR_DSN" -c 'CREATE EXTENSION vector'
+
       # 数据库重启与同步提交测试需要专用容器（GOAGENT_PGSTORE_CONTAINER），在 CI 中自动跳过
       - name: Test
         run: go test -race -count=1 ./...
@@ -159,3 +197,22 @@ jobs:
           version: v2.15.0
           working-directory: ${{ matrix.module }}
           args: --config=${{ github.workspace }}/.golangci.yml
+
+  redis:
+    name: Redis 主从与 Cluster
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: cache/redis/go.sum
+
+      - name: 主从
+        run: ./scripts/test-redis.sh
+
+      - name: Cluster
+        run: ./scripts/test-redis.sh --cluster

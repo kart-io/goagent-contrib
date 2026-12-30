@@ -121,7 +121,7 @@ Redis、pgvector 与端到端测试（均需要 Docker，启动临时容器、�
 
 ```bash
 ./scripts/test-redis.sh             # cache/redis，单机 Redis 7.4（端口 56379/56380，可用 REDIS_TEST_PORT、REDIS_TEST_REPLICA_PORT 覆盖）
-./scripts/test-redis.sh --cluster   # cache/redis，3 主 3 从 Cluster（host 网络，端口 57001–57006）
+./scripts/test-redis.sh --cluster   # cache/redis，3 主 3 从 Cluster（host 网络，端口 17001–17006，集群总线 27001–27006）
 ./scripts/test-pgvector.sh          # memory/pgvector，pgvector 0.8.0 + Postgres 17（端口 55434，可用 PGVECTOR_TEST_PORT 覆盖）
 ./scripts/test-memory-qdrant.sh     # memory/qdrant，Qdrant v1.20.2，存储在 tmpfs（gRPC 端口 56354、HTTP 56353，可用 QDRANT_TEST_PORT、QDRANT_TEST_HTTP_PORT 覆盖）
 ./scripts/test-distributed.sh       # integration/distributedmemory，同时起 Redis 与 pgvector（端口 56389/55444，可用 DISTRIBUTED_REDIS_PORT、DISTRIBUTED_PG_PORT 覆盖）

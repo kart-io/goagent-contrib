@@ -64,6 +64,7 @@ jobs:
           - retrieval/vertexai
           - tools/database
           - tools/practical
+          - tools/search
     # pgstore、gormstore 和 management 使用真实数据库；每个矩阵任务独享服务容器。
     # cache/redis、memory/pgvector、memory/qdrant 与 integration/distributedmemory 在 CI 中没有 Redis、pgvector、Qdrant 服务，外部服务测试跳过，只覆盖编译、vet 与 lint。
     services:

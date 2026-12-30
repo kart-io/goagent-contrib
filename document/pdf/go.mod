@@ -3,7 +3,7 @@ module github.com/kart-io/goagent-contrib/document/pdf
 go 1.27.0
 
 require (
-	github.com/kart-io/goagent v0.89.0
+	github.com/kart-io/goagent v0.90.0
 	github.com/kart-io/goagent-contrib/document v0.9.0
 	github.com/kart-io/goagent-contrib/retrieval v0.11.0
 	github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728

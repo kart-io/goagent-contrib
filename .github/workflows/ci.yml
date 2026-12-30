@@ -20,7 +20,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache: false
 
       - name: go mod tidy 无差异并 vet
@@ -33,6 +33,24 @@ jobs:
             echo "::group::$dir"
             if ! (cd "$dir" && go mod tidy -diff && go vet ./...); then
               echo "::error title=独立编译失败::$dir 在 GOWORK=off 下 go.mod 需要更新或无法编译"
+              status=1
+            fi
+            echo "::endgroup::"
+          done < <(find . -name go.mod -not -path './.git/*' | sort)
+          exit $status
+
+      # 只有代码实际调用到的漏洞才会使其失败；仅被依赖、未被调用的漏洞只报告。
+      # 标准库的漏洞按 setup-go 的版本计算，报出时升级 go-version。
+      - name: govulncheck
+        env:
+          GOWORK: 'off'
+        run: |
+          status=0
+          while IFS= read -r mod; do
+            dir="$(dirname "$mod")"
+            echo "::group::$dir"
+            if ! (cd "$dir" && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...); then
+              echo "::error title=漏洞检查失败::$dir"
               status=1
             fi
             echo "::endgroup::"
@@ -111,7 +129,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Use local contrib modules
@@ -125,7 +143,7 @@ jobs:
             go work use "$(dirname "$mod")"
           done < <(find "$GITHUB_WORKSPACE" -name go.mod -not -path '*/.git/*' -not -path "$GITHUB_WORKSPACE/.goagent-core/*" | sort)
           go work use "$GITHUB_WORKSPACE/.goagent-core"
-          go work edit -go=1.27.0 -toolchain=go1.27.3
+          go work edit -go=1.27.0 -toolchain=go1.27.5
           echo "GOWORK=$GOWORK" >> "$GITHUB_ENV"
 
       - name: Vet

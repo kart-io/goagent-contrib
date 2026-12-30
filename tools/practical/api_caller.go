@@ -2,6 +2,7 @@ package practical
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net/url"
@@ -40,6 +41,9 @@ func NewAPICallerTool() *APICallerTool {
 			"User-Agent": "AgentFramework/1.0",
 		},
 	})
+
+	// 工具实例由多个会话与主体共用，保存 Cookie 会把一方的登录态带进另一方的请求。
+	client.Resty().SetCookieJar(nil)
 
 	// Add retry condition for 5xx errors
 	client.Resty().AddRetryCondition(func(r *resty.Response, err error) bool {
@@ -182,8 +186,11 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 	}
 
 	// Check cache for GET requests
+	var cacheKey string
 	if params.Method == shared.MethodGet && params.Cache {
-		cacheKey := t.getCacheKey(params)
+		if cacheKey, err = t.getCacheKey(params); err != nil {
+			return nil, err
+		}
 		if cached := t.responseCache.Get(cacheKey); cached != nil {
 			// 缓存里的 map 由所有命中共用，改之前先复制
 			result := maps.Clone(cached.(map[string]interface{}))
@@ -216,8 +223,7 @@ func (t *APICallerTool) execute(ctx context.Context, params *apiParams) (*interf
 	response["cached"] = false
 
 	// Cache successful GET responses
-	if params.Method == shared.MethodGet && params.Cache {
-		cacheKey := t.getCacheKey(params)
+	if cacheKey != "" {
 		t.responseCache.Set(cacheKey, maps.Clone(response))
 	}
 
@@ -438,14 +444,19 @@ func (t *APICallerTool) headersToMapResty(headers map[string][]string) map[strin
 	return result
 }
 
-// getCacheKey generates a cache key for the request
-func (t *APICallerTool) getCacheKey(params *apiParams) string {
-	key := params.URL
-	if len(params.Params) > 0 {
-		data, _ := json.Marshal(params.Params)
-		key += string(data)
+// getCacheKey generates a cache key for the request.
+// 请求头与认证决定响应属于谁，必须计入；取摘要避免把凭据留在缓存键里。
+func (t *APICallerTool) getCacheKey(params *apiParams) (string, error) {
+	data, err := json.Marshal(struct {
+		URL     string
+		Params  map[string]interface{}
+		Headers map[string]string
+		Auth    *authConfig
+	}{params.URL, params.Params, params.Headers, params.Auth})
+	if err != nil {
+		return "", agentErrors.Newf(agentErrors.KindInvalidInput, "encode cache key: %v", err)
 	}
-	return key
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
 // parseAPIInput parses the tool input

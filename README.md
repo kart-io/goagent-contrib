@@ -127,9 +127,9 @@ Redis、pgvector 与端到端测试（均需要 Docker，启动临时容器、�
 ./scripts/test-distributed.sh       # integration/distributedmemory，同时起 Redis 与 pgvector（端口 56389/55444，可用 DISTRIBUTED_REDIS_PORT、DISTRIBUTED_PG_PORT 覆盖）
 ```
 
-连接变量为 `GOAGENT_REDIS_ADDR`（Cluster 为逗号分隔地址）、`GOAGENT_PGVECTOR_DSN` 与 `GOAGENT_QDRANT_ADDR`（memory/qdrant 的 gRPC 地址 host:port），未设置时对应测试被跳过。`integration/distributedmemory` 是只含测试、不发布的模块：用两个实例共享同一 Redis 与 Postgres，验证一个实例 `Forget` 后其他实例写入的缓存条目被物理删除、召回能用到其他实例写入的向量；它让 `cache/redis` 的使用者不必引入 pgx 与 pgstore。
+连接变量为 `GOAGENT_REDIS_ADDR`（Cluster 为逗号分隔地址）、`GOAGENT_PGVECTOR_DSN`、`GOAGENT_QDRANT_ADDR`（memory/qdrant 的 gRPC 地址 host:port）与 `GOAGENT_TEST_QDRANT_ADDR`（retrieval/qdrant 的 gRPC 地址），未设置时对应测试被跳过。`integration/distributedmemory` 是只含测试、不发布的模块：用两个实例共享同一 Redis 与 Postgres，验证一个实例 `Forget` 后其他实例写入的缓存条目被物理删除、召回能用到其他实例写入的向量；它让 `cache/redis` 的使用者不必引入 pgx 与 pgstore。
 
-CI 对每个模块在 Go 1.27.5 下运行 vet、`go test -race` 与 golangci-lint，并用 govulncheck 检查代码实际调用到的漏洞；pgstore 连接服务容器中的 Postgres，gormstore 连接服务容器中的 MySQL 与 Postgres；数据库重启与同步提交测试需要专用容器，只在本地 `test-pgstore.sh` 中运行。
+CI 对每个模块在 Go 1.27.5 下运行 vet、`go test -race` 与 golangci-lint，并用 govulncheck 检查代码实际调用到的漏洞；pgstore 连接服务容器中的 Postgres，gormstore 连接服务容器中的 MySQL 与 Postgres，Redis、pgvector、Qdrant 的测试同样连接服务容器，Redis 主从与 Cluster 由单独的作业运行 `test-redis.sh`；数据库重启与同步提交测试需要专用容器，只在本地 `test-pgstore.sh` 中运行。
 
 ### 版本
 

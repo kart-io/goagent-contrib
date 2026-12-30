@@ -73,7 +73,7 @@ func TestLockCancellationDuringAdvisoryWait(t *testing.T) {
 				var unlock func() error
 				var lockErr error
 				done := make(chan struct{})
-				go func() { unlock, lockErr = view.Lock(caller, "run"); close(done) }()
+				go func() { _, unlock, lockErr = view.Lock(caller, "run"); close(done) }()
 				defer func() {
 					_ = tx.Rollback(context.Background())
 					<-done
@@ -98,7 +98,7 @@ func TestLockCancellationDuringAdvisoryWait(t *testing.T) {
 				require.NoError(t, tx.Commit(ctx))
 				requireNoLockState(t, pool)
 				// 同一个 Store 可以立即重试，无本地 gate 或数据库租约残留。
-				retry, err := view.Lock(ctx, "run")
+				_, retry, err := view.Lock(ctx, "run")
 				require.NoError(t, err)
 				require.NoError(t, retry())
 				requireNoLockState(t, pool)
@@ -155,7 +155,7 @@ func TestLockCancelledAfterCommit(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(pool.Close)
 			s := newIdleStore(t, pool)
-			unlock, err := s.Lock(caller, "run")
+			_, unlock, err := s.Lock(caller, "run")
 			if unlock != nil {
 				defer unlock()
 			}

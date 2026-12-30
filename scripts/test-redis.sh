@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 启动专用 Redis 容器并运行 cache/redis 全部测试（含竞态检测），结束后删除容器。
 # 默认单机：一个被测主节点，另起一对独立主从提供主从地址（不挂在被测主节点下，WAIT 无从节点的用例才成立）。
-# --cluster：host 网络上 6 个实例（端口 57001–57006，集群总线 47001–47006）组成 3 主 3 从的 Cluster。
+# --cluster：host 网络上 6 个实例（端口 17001–17006，集群总线 27001–27006）组成 3 主 3 从的 Cluster。
+# 这些端口须低于 32768：Linux 默认从 32768–60999 分配临时端口，落在其中会偶发被其他连接占用。
 set -euo pipefail
 source "$(dirname "$0")/wait-for.sh"
 cluster=0
@@ -14,17 +15,18 @@ name=goagent-redis-test-$$
 containers=()
 network=
 cleanup() {
-  if ((${#containers[@]})); then docker rm -f "${containers[@]}" >/dev/null 2>&1 || true; fi
+  if ((${#containers[@]})); then docker rm -fv "${containers[@]}" >/dev/null 2>&1 || true; fi
   if [[ -n "$network" ]]; then docker network rm "$network" >/dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT
 
 if ((cluster)); then
-  ports=(57001 57002 57003 57004 57005 57006)
+  ports=(17001 17002 17003 17004 17005 17006)
   for p in "${ports[@]}"; do
     containers+=("$name-$p")
-    docker run -d --rm --name "$name-$p" --network host redis:7.4 redis-server \
-      --port "$p" --cluster-port "$((p - 10000))" --bind 127.0.0.1 --cluster-enabled yes \
+    # 不用 --rm：容器启动失败时保留日志，由 cleanup 删除。
+    docker run -d --name "$name-$p" --network host redis:7.4 redis-server \
+      --port "$p" --cluster-port "$((p + 10000))" --bind 127.0.0.1 --cluster-enabled yes \
       --cluster-config-file "nodes-$p.conf" --save '' --appendonly no >/dev/null
   done
   for p in "${ports[@]}"; do

@@ -30,7 +30,7 @@ func TestSnapshotCompressionTuning(t *testing.T) {
 		return *c
 	}
 	write := func(id string) {
-		unlock, err := s.Lock(ctx, id)
+		_, unlock, err := s.Lock(ctx, id)
 		require.NoError(t, err)
 		require.NoError(t, s.Save(ctx, id, payload(id)))
 		require.NoError(t, unlock())

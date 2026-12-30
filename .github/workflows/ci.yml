@@ -10,6 +10,53 @@ permissions:
   contents: read
 
 jobs:
+  # 使用者按各模块 go.mod 独立编译，不经 go.work；下面的 module 作业用 go.work 联调，
+  # 掩盖不了 go.mod 过期（需要 go mod tidy）或版本组合不可用的问题，所以单独以 GOWORK=off 逐模块检查。
+  isolated:
+    name: GOWORK=off 独立编译
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: go mod tidy 无差异并 vet
+        env:
+          GOWORK: 'off'
+        run: |
+          status=0
+          while IFS= read -r mod; do
+            dir="$(dirname "$mod")"
+            echo "::group::$dir"
+            if ! (cd "$dir" && go mod tidy -diff && go vet ./...); then
+              echo "::error title=独立编译失败::$dir 在 GOWORK=off 下 go.mod 需要更新或无法编译"
+              status=1
+            fi
+            echo "::endgroup::"
+          done < <(find . -name go.mod -not -path './.git/*' | sort)
+          exit $status
+
+      # 只有代码实际调用到的漏洞才会使其失败；仅被依赖、未被调用的漏洞只报告。
+      # 标准库的漏洞按 setup-go 的版本计算，报出时升级 go-version。
+      - name: govulncheck
+        env:
+          GOWORK: 'off'
+        run: |
+          status=0
+          while IFS= read -r mod; do
+            dir="$(dirname "$mod")"
+            echo "::group::$dir"
+            if ! (cd "$dir" && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...); then
+              echo "::error title=漏洞检查失败::$dir"
+              status=1
+            fi
+            echo "::endgroup::"
+          done < <(find . -name go.mod -not -path './.git/*' | sort)
+          exit $status
+
   module:
     name: ${{ matrix.module }}
     runs-on: ubuntu-latest
@@ -35,8 +82,9 @@ jobs:
           - retrieval/vertexai
           - tools/database
           - tools/practical
-    # pgstore、gormstore 和 management 使用真实数据库；每个矩阵任务独享服务容器。
-    # cache/redis、memory/pgvector、memory/qdrant 与 integration/distributedmemory 在 CI 中没有 Redis、pgvector、Qdrant 服务，外部服务测试跳过，只覆盖编译、vet 与 lint。
+          - tools/search
+    # 存储类模块使用真实服务；每个矩阵任务独享服务容器。
+    # Redis 主从与 Cluster 的用例需要专门的拓扑，由 redis 作业运行 scripts/test-redis.sh。
     services:
       postgres:
         image: postgres:17.6-alpine
@@ -61,27 +109,62 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 60
+      pgvector:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+      # 镜像里没有 curl，用 bash 探测端口
+      qdrant:
+        image: qdrant/qdrant:v1.20.2
+        ports:
+          - 6334:6334
+        options: >-
+          --tmpfs /qdrant/storage
+          --health-cmd "bash -c ': > /dev/tcp/127.0.0.1/6334'"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     env:
       GOAGENT_PGSTORE_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       GOAGENT_GORMSTORE_PG_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       GOAGENT_GORMSTORE_MYSQL_DSN: root:test@tcp(127.0.0.1:3306)/mysql
+      GOAGENT_PGVECTOR_DSN: postgres://postgres:test@127.0.0.1:5433/postgres?sslmode=disable
+      GOAGENT_REDIS_ADDR: 127.0.0.1:6379
+      GOAGENT_QDRANT_ADDR: 127.0.0.1:6334
+      GOAGENT_TEST_QDRANT_ADDR: 127.0.0.1:6334
     defaults:
       run:
         working-directory: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@v4
 
-      # 全部模块与同一份核心源码联调，固定为 v0.75.0，即各模块 go.mod 要求的最高版本。
+      # 全部模块与同一份核心源码联调，固定为 v0.90.0，即各模块 go.mod 要求的版本；升级各模块的 goagent 依赖时同步更新这里的提交号。
       - name: Checkout management core
         uses: actions/checkout@v4
         with:
           repository: kart-io/goagent
-          ref: 84ced6697430543dd156431974cdaf9cfa65a8c7
+          ref: a9b2cc3196ca3b14dc5693fc129917507ae6cc40
           path: .goagent-core
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Use local contrib modules
@@ -95,11 +178,14 @@ jobs:
             go work use "$(dirname "$mod")"
           done < <(find "$GITHUB_WORKSPACE" -name go.mod -not -path '*/.git/*' -not -path "$GITHUB_WORKSPACE/.goagent-core/*" | sort)
           go work use "$GITHUB_WORKSPACE/.goagent-core"
-          go work edit -go=1.27.0 -toolchain=go1.27.3
+          go work edit -go=1.27.0 -toolchain=go1.27.5
           echo "GOWORK=$GOWORK" >> "$GITHUB_ENV"
 
       - name: Vet
         run: go vet ./...
+
+      - name: 安装 vector 扩展
+        run: psql "$GOAGENT_PGVECTOR_DSN" -c 'CREATE EXTENSION vector'
 
       # 数据库重启与同步提交测试需要专用容器（GOAGENT_PGSTORE_CONTAINER），在 CI 中自动跳过
       - name: Test
@@ -111,3 +197,22 @@ jobs:
           version: v2.15.0
           working-directory: ${{ matrix.module }}
           args: --config=${{ github.workspace }}/.golangci.yml
+
+  redis:
+    name: Redis 主从与 Cluster
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: cache/redis/go.sum
+
+      - name: 主从
+        run: ./scripts/test-redis.sh
+
+      - name: Cluster
+        run: ./scripts/test-redis.sh --cluster

@@ -21,7 +21,7 @@ func TestSaveAllDatabaseRollback(t *testing.T) {
 	s := newStore(t, dsn, schema)
 	ctx := context.Background()
 	for _, id := range []string{"a", "z"} {
-		unlock, err := s.Lock(ctx, id)
+		_, unlock, err := s.Lock(ctx, id)
 		require.NoError(t, err)
 		defer unlock()
 		require.NoError(t, s.Save(ctx, id, &durable.Snapshot{Version: "old"}))
@@ -46,7 +46,7 @@ func TestScopedSaveAllFencingAndIsolation(t *testing.T) {
 	ctx := context.Background()
 	view := a.Scope("tenant")
 	for _, id := range []string{"a", "z"} {
-		unlock, err := view.Lock(ctx, id)
+		_, unlock, err := view.Lock(ctx, id)
 		require.NoError(t, err)
 		defer unlock()
 	}
@@ -59,7 +59,7 @@ func TestScopedSaveAllFencingAndIsolation(t *testing.T) {
 	stopRenew(a, scopeNS("tenant"), "z")
 	_, err = a.cfg.Pool.Exec(ctx, `UPDATE goagent_durable_lease SET expires_at = now() - interval '1 second' WHERE ns = $1 AND id = 'z'`, scopeNS("tenant"))
 	require.NoError(t, err)
-	unlock, err := b.Scope("tenant").Lock(ctx, "z")
+	_, unlock, err := b.Scope("tenant").Lock(ctx, "z")
 	require.NoError(t, err)
 	defer unlock()
 	err = view.SaveAll(ctx,
@@ -151,13 +151,13 @@ func TestAppendAllSnapshotLeaseFencing(t *testing.T) {
 	a, b := newSessionStore(t, dsn, schema), newSessionStore(t, dsn, schema)
 	ctx := context.Background()
 	name := session.DurableLockName("op")
-	unlock, err := a.Lock(ctx, "z", name)
+	_, unlock, err := a.Lock(ctx, "z", name)
 	require.NoError(t, err)
 	defer unlock()
 	stopRenew(a.root, sessionNS("z"), name)
 	_, err = a.root.cfg.Pool.Exec(ctx, `UPDATE goagent_durable_lease SET expires_at = now() - interval '1 second' WHERE ns = $1 AND id = $2`, sessionNS("z"), name)
 	require.NoError(t, err)
-	takeover, err := b.Lock(ctx, "z", name)
+	_, takeover, err := b.Lock(ctx, "z", name)
 	require.NoError(t, err)
 	defer takeover()
 	snapshot, err := session.NewEvent(constants.SessionEventBoundarySnapshot, session.BoundaryData{ID: "op", Snapshot: []byte(`{}`)})

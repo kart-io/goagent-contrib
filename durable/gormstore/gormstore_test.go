@@ -4,6 +4,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +143,7 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Cleanup(func() { _ = store.Close(context.Background()) })
 		var _ durable.Scoped = store
 
-		unlock, err := store.Lock(ctx, "run")
+		_, unlock, err := store.Lock(ctx, "run")
 		require.NoError(t, err)
 		require.NoError(t, store.Save(ctx, "run", &durable.Snapshot{RunID: "r1"}))
 		got, err := store.Load(ctx, "run")
@@ -179,4 +180,35 @@ func TestSchemaVersionMismatch(t *testing.T) {
 func TestNewRejectsMissingDB(t *testing.T) {
 	_, err := New(context.Background(), Config{})
 	require.Error(t, err)
+}
+
+// 短租约下未设置的 OpTimeout 须随 LeaseTTL 收窄，否则 New 拒绝配置。
+func TestShortLeaseTTL(t *testing.T) {
+	eachDB(t, func(t *testing.T, td testDB) {
+		store, err := New(context.Background(), Config{DB: td.newDB(t), LeaseTTL: time.Second, RenewInterval: 250 * time.Millisecond})
+		require.NoError(t, err)
+		require.NoError(t, store.Close(context.Background()))
+	})
+}
+
+// 超过一批时，各批内丢失的租约都要报告，其余不能误报。
+func TestRenewAcrossBatches(t *testing.T) {
+	eachDB(t, func(t *testing.T, td testDB) {
+		ctx := context.Background()
+		b := td.newBackend(t)
+		leases := make([]leasestore.Lease, leaseBatch+2)
+		for i := range leases {
+			leases[i] = leasestore.Lease{NS: "ns", ID: strconv.Itoa(i), Token: "tok"}
+			ok, err := b.AcquireLease(ctx, leases[i], "o", time.Minute)
+			require.NoError(t, err)
+			require.True(t, ok)
+		}
+		gone := []leasestore.Lease{leases[0], leases[leaseBatch+1]}
+		for _, l := range gone {
+			require.NoError(t, b.ReleaseLease(ctx, l))
+		}
+		lost, err := b.RenewLeases(ctx, leases, time.Minute)
+		require.NoError(t, err)
+		require.ElementsMatch(t, gone, lost)
+	})
 }

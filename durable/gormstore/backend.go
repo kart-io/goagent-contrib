@@ -173,18 +173,36 @@ func leaseKeys(leases []leasestore.Lease, withToken bool) (string, []any) {
 	return strings.TrimSuffix(strings.Repeat(cond+" OR ", len(sorted)), " OR "), args
 }
 
-func (b *backend) RenewLeases(ctx context.Context, leases []leasestore.Lease, ttl time.Duration) error {
+func (b *backend) RenewLeases(ctx context.Context, leases []leasestore.Lease, ttl time.Duration) ([]leasestore.Lease, error) {
+	renewed := make(map[leasestore.Lease]bool, len(leases))
 	for start := 0; start < len(leases); start += leaseBatch {
 		where, args := leaseKeys(leases[start:min(start+leaseBatch, len(leases))], true)
 		err := b.tx(ctx, func(tx *gorm.DB) error {
-			return tx.Exec(`UPDATE goagent_gorm_lease SET expires_at = `+b.d.after+` WHERE `+where,
+			err := tx.Exec(`UPDATE goagent_gorm_lease SET expires_at = `+b.d.after+` WHERE `+where,
 				append([]any{ttl.Milliseconds()}, args...)...).Error
+			if err != nil {
+				return err
+			}
+			// MySQL 不支持 RETURNING，影响行数也不含未变化的行：在同一事务内读回仍匹配的行。
+			rows, err := tx.Raw(`SELECT ns, id, token FROM goagent_gorm_lease WHERE `+where, args...).Rows()
+			if err != nil {
+				return err
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var l leasestore.Lease
+				if err := rows.Scan(&l.NS, &l.ID, &l.Token); err != nil {
+					return err
+				}
+				renewed[l] = true
+			}
+			return rows.Err()
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return slices.DeleteFunc(slices.Clone(leases), func(l leasestore.Lease) bool { return renewed[l] }), nil
 }
 
 // DeleteExpiredLeases 先不加锁地读出过期租约，再按主键删除并复核过期条件。

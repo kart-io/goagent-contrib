@@ -38,8 +38,6 @@ type Retriever interface {
 
 - `Invoke` - 单个查询检索
 - `Stream` - 流式检索
-- `Batch` - 批量检索
-- `Pipe` - 管道连接
 
 ## 检索器类型
 
@@ -257,46 +255,7 @@ ctx = observe.WithObserver(ctx, observe.ObserverFunc(func(ctx context.Context, e
 docs, err := retriever.Invoke(ctx, query)
 ```
 
-### 2. 管道操作
-
-将检索器与其他操作连接：
-
-```go
-// 创建处理函数
-filterFunc := core.NewRunnableFunc(func(ctx context.Context, docs []*retrieval.Document) ([]*retrieval.Document, error) {
-    // 过滤逻辑
-    filtered := make([]*retrieval.Document, 0)
-    for _, doc := range docs {
-        if doc.Score > 0.5 {
-            filtered = append(filtered, doc)
-        }
-    }
-    return filtered, nil
-})
-
-// 构建管道
-pipeline := retriever.Pipe(filterFunc)
-
-// 执行
-results, err := pipeline.Invoke(ctx, query)
-```
-
-### 3. 批量检索
-
-并发处理多个查询：
-
-```go
-queries := []string{
-    "query 1",
-    "query 2",
-    "query 3",
-}
-
-results, err := retriever.Batch(ctx, queries)
-// results: [][]*Document
-```
-
-### 4. 流式检索
+### 2. 流式检索
 
 流式返回结果：
 
@@ -466,13 +425,6 @@ config.MinScore = 0.3 // 过滤低质量结果
 
 `retriever_end` 与 `retriever_error` 事件的 `Duration` 字段记录本次检索耗时，见上文“观察事件”。
 
-### 5. 批量处理优化性能
-
-```go
-// 批量检索比循环调用更高效
-results, err := retriever.Batch(ctx, queries)
-```
-
 ## 性能优化
 
 ### 1. 索引优化
@@ -481,16 +433,7 @@ results, err := retriever.Batch(ctx, queries)
 - 预计算文档向量
 - 缓存常见查询结果
 
-### 2. 并发控制
-
-```go
-config := core.RunnableConfig{
-    MaxConcurrency: 10, // 限制并发数
-}
-retriever := retriever.WithConfig(config)
-```
-
-### 3. 结果缓存
+### 2. 结果缓存
 
 ```go
 // 实现缓存层
@@ -520,7 +463,7 @@ func (c *CustomRetriever) GetRelevantDocuments(ctx context.Context, query string
 
 ```go
 r := retrieval.AsRetriever(customRetriever)
-docs, err := r.Invoke(ctx, query) // Stream、Batch、Pipe 使用相同检索实现
+docs, err := r.Invoke(ctx, query) // Stream 使用相同检索实现
 ```
 
 中文索引、重排序限制和迁移说明见 [能力指南](https://github.com/kart-io/goagent/blob/v0.16.1/docs/guides/PRIORITY_CAPABILITIES.md)（goagent v0.16.1，迁移前的版本）。

@@ -2,7 +2,9 @@ package practical
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,7 +91,7 @@ func (t *FileManagementTool) Execute(ctx context.Context, input *interfaces.Tool
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,
@@ -146,29 +148,6 @@ func (t *FileManagementTool) Stream(ctx context.Context, input *interfaces.ToolI
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileManagementTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileManagementTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileManagementTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // deleteFile 删除文件或目录
 func (t *FileManagementTool) deleteFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	// 检查路径是否存在
@@ -209,7 +188,8 @@ func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (
 	}
 
 	// 验证目标路径
-	if err := validatePath(t.config, params.Destination); err != nil {
+	var err error
+	if params.Destination, err = resolveToolPath(t.config, params.Destination); err != nil {
 		return nil, err
 	}
 
@@ -266,7 +246,8 @@ func (t *FileManagementTool) moveFile(ctx context.Context, params *fileParams) (
 	}
 
 	// 验证目标路径
-	if err := validatePath(t.config, params.Destination); err != nil {
+	var err error
+	if params.Destination, err = resolveToolPath(t.config, params.Destination); err != nil {
 		return nil, err
 	}
 
@@ -323,7 +304,14 @@ func (t *FileManagementTool) listDirectory(ctx context.Context, params *filePara
 		}
 
 		for _, entry := range entries {
-			info, _ := entry.Info()
+			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				// ReadDir 之后条目被并发删除，跳过而不让整个列表失败。
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
 			files = append(files, map[string]interface{}{
 				"path":     filepath.Join(params.Path, entry.Name()),
 				"name":     entry.Name(),

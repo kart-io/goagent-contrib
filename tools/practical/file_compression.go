@@ -2,9 +2,12 @@ package practical
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -86,7 +89,7 @@ func (t *FileCompressionTool) Execute(ctx context.Context, input *interfaces.Too
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,
@@ -137,29 +140,6 @@ func (t *FileCompressionTool) Stream(ctx context.Context, input *interfaces.Tool
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileCompressionTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileCompressionTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileCompressionTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // compressFile 压缩文件
 func (t *FileCompressionTool) compressFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	compression := params.Options.Compression
@@ -167,25 +147,27 @@ func (t *FileCompressionTool) compressFile(ctx context.Context, params *filePara
 		compression = "gzip"
 	}
 
-	outputPath := params.Destination
-	if outputPath == "" {
-		switch compression {
-		case "gzip":
-			outputPath = params.Path + ".gz"
-		case "zip":
-			outputPath = params.Path + ".zip"
-		}
-	}
-
-	switch compression {
-	case "gzip":
-		return t.compressGzip(params.Path, outputPath)
-	case "zip":
-		return t.compressZip(params.Path, outputPath)
-	default:
+	suffix, ok := compressSuffix[compression]
+	if !ok {
 		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "unsupported compression format %q", compression)
 	}
+	outputPath := params.Destination
+	if outputPath == "" {
+		outputPath = params.Path + suffix
+	}
+	outputPath, err := resolveToolPath(t.config, outputPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if compression == "zip" {
+		return t.compressZip(params.Path, outputPath)
+	}
+	return t.compressGzip(params.Path, outputPath)
 }
+
+// compressSuffix 列出支持的压缩格式及其默认输出后缀。
+var compressSuffix = map[string]string{"gzip": ".gz", "zip": ".zip"}
 
 // compressGzip 使用 gzip 压缩文件
 func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error) {
@@ -196,25 +178,21 @@ func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error)
 	}
 	defer utils.CloseQuietly(srcFile)
 
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 创建 gzip 写入器
-	gz := gzip.NewWriter(dstFile)
-	defer utils.CloseQuietly(gz)
-
-	// 复制内容
-	written, err := io.Copy(gz, srcFile)
+	var written int64
+	dstInfo, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		gz := gzip.NewWriter(f)
+		n, err := io.Copy(gz, srcFile)
+		if err != nil {
+			return err
+		}
+		written = n
+		return gz.Close()
+	})
 	if err != nil {
 		return nil, err
 	}
 
 	srcInfo, _ := os.Stat(src)
-	dstInfo, _ := os.Stat(dst)
 
 	return map[string]interface{}{
 		"success": true,
@@ -232,53 +210,49 @@ func (t *FileCompressionTool) compressGzip(src, dst string) (interface{}, error)
 
 // compressZip 使用 zip 压缩文件
 func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) {
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 创建 zip 写入器
-	zipWriter := zip.NewWriter(dstFile)
-	defer utils.CloseQuietly(zipWriter)
-
-	// 添加文件到 zip
 	info, err := os.Stat(src)
 	if err != nil {
 		return nil, err
 	}
 
-	if info.IsDir() {
-		// 压缩目录
-		if err := filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+	dstInfo, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		zipWriter := zip.NewWriter(f)
+		if info.IsDir() {
+			// 目标在被打包的目录内时，正在写的临时文件也会被遍历到，须跳过。
+			self, err := f.Stat()
+			if err != nil {
+				return err
 			}
-			return t.addFileToZip(zipWriter, path, info, src)
-		}); err != nil {
-			return nil, err
+			if err := filepath.Walk(src, func(path string, info os.FileInfo, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if os.SameFile(info, self) {
+					return nil
+				}
+				return t.addFileToZip(zipWriter, path, info, src)
+			}); err != nil {
+				return err
+			}
+		} else {
+			writer, err := zipWriter.Create(filepath.Base(src))
+			if err != nil {
+				return err
+			}
+			file, err := os.Open(src)
+			if err != nil {
+				return err
+			}
+			defer utils.CloseQuietly(file)
+			if _, err := io.Copy(writer, file); err != nil {
+				return err
+			}
 		}
-	} else {
-		// 压缩单个文件
-		writer, err := zipWriter.Create(filepath.Base(src))
-		if err != nil {
-			return nil, err
-		}
-
-		file, err := os.Open(src)
-		if err != nil {
-			return nil, err
-		}
-		defer utils.CloseQuietly(file)
-
-		_, err = io.Copy(writer, file)
-		if err != nil {
-			return nil, err
-		}
+		return zipWriter.Close()
+	})
+	if err != nil {
+		return nil, err
 	}
-
-	dstInfo, _ := os.Stat(dst)
 
 	return map[string]interface{}{
 		"success": true,
@@ -293,13 +267,19 @@ func (t *FileCompressionTool) compressZip(src, dst string) (interface{}, error) 
 
 // addFileToZip 将单个文件添加到 zip 归档中
 func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, info os.FileInfo, baseDir string) error {
+	// 打包时 os.Open 会跟随链接，子项（含符号链接与硬链接）须与入口路径一样受根目录约束。
+	if err := validatePath(t.config, path); err != nil {
+		return err
+	}
+
 	// 创建头部
 	header, err := zip.FileInfoHeader(info)
 	if err != nil {
 		return err
 	}
 
-	header.Name, _ = filepath.Rel(baseDir, path)
+	rel, _ := filepath.Rel(baseDir, path)
+	header.Name = filepath.ToSlash(rel)
 	if info.IsDir() {
 		header.Name += "/"
 	}
@@ -307,6 +287,16 @@ func (t *FileCompressionTool) addFileToZip(zipWriter *zip.Writer, path string, i
 	// 创建写入器
 	writer, err := zipWriter.CreateHeader(header)
 	if err != nil {
+		return err
+	}
+
+	// 链接存为链接条目，内容是目标路径；跟随打包会丢掉链接，指向目录时还会读失败。
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(path)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(writer, target)
 		return err
 	}
 
@@ -343,6 +333,14 @@ func (t *FileCompressionTool) decompressFile(ctx context.Context, params *filePa
 	if outputPath == "" {
 		outputPath = strings.TrimSuffix(params.Path, filepath.Ext(params.Path))
 	}
+	outputPath, err := resolveToolPath(t.config, outputPath)
+	if err != nil {
+		return nil, err
+	}
+	// 源文件无扩展名时默认输出名与源相同，解压会覆盖归档本身。
+	if outputPath == params.Path {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "output path %q is the archive itself", outputPath)
+	}
 
 	switch compression {
 	case "gzip":
@@ -370,16 +368,13 @@ func (t *FileCompressionTool) decompressGzip(src, dst string) (interface{}, erro
 	}
 	defer utils.CloseQuietly(gz)
 
-	// 创建目标文件
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return nil, err
-	}
-	defer utils.CloseQuietly(dstFile)
-
-	// 复制内容
-	written, err := io.Copy(dstFile, gz)
-	if err != nil {
+	budget := t.newExtractBudget()
+	var written int64
+	if _, err := writeFileAtomic(dst, 0o666, func(f *os.File) error {
+		n, err := budget.copy(f, gz)
+		written = n
+		return err
+	}); err != nil {
 		return nil, err
 	}
 
@@ -402,14 +397,20 @@ func (t *FileCompressionTool) decompressZip(src, dst string) (interface{}, error
 	}
 	defer utils.CloseQuietly(reader)
 
+	maxEntries := t.config.maxExtractEntries()
+	if len(reader.File) > maxEntries {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "archive has %d entries, exceeds limit %d", len(reader.File), maxEntries)
+	}
+
 	// 创建目标目录
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return nil, err
 	}
 
+	budget := t.newExtractBudget()
 	filesExtracted := 0
 	for _, file := range reader.File {
-		if err := t.extractZipFile(file, dst); err != nil {
+		if err := t.extractZipFile(file, dst, budget); err != nil {
 			return nil, err
 		}
 		if !file.FileInfo().IsDir() {
@@ -429,30 +430,118 @@ func (t *FileCompressionTool) decompressZip(src, dst string) (interface{}, error
 }
 
 // extractZipFile 解压单个 zip 文件条目
-func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string) error {
+func (t *FileCompressionTool) extractZipFile(file *zip.File, destDir string, budget *extractBudget) error {
+	if !filepath.IsLocal(file.Name) {
+		return agentErrors.Newf(agentErrors.KindPermissionDenied, "zip entry %q escapes destination", file.Name)
+	}
 	path := filepath.Join(destDir, file.Name)
-
-	if file.FileInfo().IsDir() {
-		return os.MkdirAll(path, file.Mode())
+	// 解压目录内已有的链接也可能把条目带出根目录。
+	if err := validatePath(t.config, path); err != nil {
+		return err
 	}
 
-	// 打开 zip 中的文件
+	mode := file.Mode()
+	if mode.IsDir() {
+		return budget.mkdirAll(path)
+	}
+	// 归档可以不含目录条目。
+	if err := budget.mkdirAll(filepath.Dir(path)); err != nil {
+		return err
+	}
+
 	fileReader, err := file.Open()
 	if err != nil {
 		return err
 	}
 	defer utils.CloseQuietly(fileReader)
 
-	// 创建目标文件
-	targetFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, file.Mode())
+	if mode&fs.ModeSymlink != 0 {
+		return extractSymlink(file.Name, path, fileReader, budget)
+	}
+	_, err = writeFileAtomic(path, mode.Perm()&0o666, func(f *os.File) error {
+		_, err := budget.copy(f, fileReader)
+		return err
+	})
+	return err
+}
+
+// maxLinkTarget 是链接目标路径的长度上限，与常见系统的 PATH_MAX 一致。
+const maxLinkTarget = 4096
+
+// extractSymlink 还原链接条目。目标只能是不含 ".." 的相对路径：每个链接都只向下指，
+// 串联多个链接也落在解压目录内；含 ".." 时经链接后的落点无法按词法判断。
+func extractSymlink(name, path string, r io.Reader, budget *extractBudget) error {
+	var buf bytes.Buffer
+	if _, err := budget.copy(&buf, io.LimitReader(r, maxLinkTarget+1)); err != nil {
+		return err
+	}
+	target := buf.String()
+	if buf.Len() > maxLinkTarget || !filepath.IsLocal(target) || rejectDotDot(target) != nil {
+		return agentErrors.Newf(agentErrors.KindPermissionDenied, "zip entry %q links to %q outside destination", name, target)
+	}
+	if _, err := existingRegular(path); err != nil {
+		return err
+	}
+	tmp, err := tempPath(path)
 	if err != nil {
 		return err
 	}
-	defer utils.CloseQuietly(targetFile)
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
 
-	// 复制内容
-	_, err = io.Copy(targetFile, fileReader)
-	return err
+// extractBudget 限制一次解压实际写出的总字节数与新建的目录数。字节按真实读出的数据计，不信归档头里声明的大小；
+// 目录单独计数，因为一个条目名就能建出上千层目录。
+type extractBudget struct {
+	limit, remaining int64
+	dirLimit, dirs   int
+}
+
+func (t *FileCompressionTool) newExtractBudget() *extractBudget {
+	limit := t.config.maxFileSize()
+	dirLimit := t.config.maxExtractEntries()
+	return &extractBudget{limit: limit, remaining: limit, dirLimit: dirLimit, dirs: dirLimit}
+}
+
+// mkdirAll 先数出 dir 中尚不存在的层数并扣减目录额度，再建目录。
+func (b *extractBudget) mkdirAll(dir string) error {
+	missing := 0
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		missing++
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	if missing > b.dirs {
+		return agentErrors.Newf(agentErrors.KindInvalidInput, "archive creates more than %d directories", b.dirLimit)
+	}
+	b.dirs -= missing
+	return os.MkdirAll(dir, 0o755)
+}
+
+// copy 从 r 复制到 w，写出量超过剩余额度即报错。
+func (b *extractBudget) copy(w io.Writer, r io.Reader) (int64, error) {
+	n, err := io.Copy(w, io.LimitReader(r, b.remaining+1))
+	if err != nil {
+		return n, err
+	}
+	if n > b.remaining {
+		b.remaining = 0
+		return n, agentErrors.Newf(agentErrors.KindInvalidInput, "archive expands beyond limit of %d bytes", b.limit)
+	}
+	b.remaining -= n
+	return n, nil
 }
 
 // parseInput 解析输入参数

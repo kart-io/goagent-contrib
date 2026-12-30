@@ -41,7 +41,7 @@ func TestSaveRejectsTombstoneAfterScopeWait(t *testing.T) {
 				defer cancel()
 				view := s.Scope("tenant")
 				for _, id := range []string{"a", "z"} {
-					unlock, err := view.Lock(ctx, id)
+					_, unlock, err := view.Lock(ctx, id)
 					require.NoError(t, err)
 					defer unlock()
 					require.NoError(t, view.Save(ctx, id, &durable.Snapshot{Version: "before"}))

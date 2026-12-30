@@ -102,7 +102,7 @@ func (t *FileReadTool) Execute(ctx context.Context, input *interfaces.ToolInput)
 	}
 
 	// 验证路径安全性
-	if err := validatePath(t.config, params.Path); err != nil {
+	if params.Path, err = resolveToolPath(t.config, params.Path); err != nil {
 		return &interfaces.ToolOutput{
 			Result: map[string]interface{}{
 				"success": false,
@@ -157,29 +157,6 @@ func (t *FileReadTool) Stream(ctx context.Context, input *interfaces.ToolInput) 
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileReadTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileReadTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileReadTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // readFile 读取文件内容
 func (t *FileReadTool) readFile(ctx context.Context, params *fileParams) (interface{}, error) {
 	// 检查文件大小
@@ -188,8 +165,8 @@ func (t *FileReadTool) readFile(ctx context.Context, params *fileParams) (interf
 		return nil, err
 	}
 
-	if info.Size() > t.config.MaxFileSize {
-		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "file too large: %d bytes exceeds limit %d", info.Size(), t.config.MaxFileSize)
+	if limit := t.config.maxFileSize(); info.Size() > limit {
+		return nil, agentErrors.Newf(agentErrors.KindInvalidInput, "file too large: %d bytes exceeds limit %d", info.Size(), limit)
 	}
 
 	// 打开文件
@@ -314,7 +291,7 @@ func (t *FileReadTool) getFileInfo(ctx context.Context, params *fileParams) (int
 	}
 
 	// 为文件添加校验和
-	if !info.IsDir() && info.Size() < t.config.MaxFileSize {
+	if !info.IsDir() && info.Size() < t.config.maxFileSize() {
 		content, err := os.ReadFile(params.Path)
 		if err == nil {
 			result["md5"] = calculateMD5(content)
@@ -348,7 +325,7 @@ func (t *FileReadTool) analyzeFile(ctx context.Context, params *fileParams) (int
 		"is_dir":   info.IsDir(),
 	}
 
-	if !info.IsDir() && info.Size() < t.config.MaxFileSize {
+	if !info.IsDir() && info.Size() < t.config.maxFileSize() {
 		content, err := os.ReadFile(params.Path)
 		if err == nil {
 			// 文件类型检测

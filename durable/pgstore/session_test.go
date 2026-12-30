@@ -70,7 +70,7 @@ func TestSessionSnapshotRequiresLock(t *testing.T) {
 	_, err = s.Read(ctx, "s", 0)
 	require.ErrorIs(t, err, session.ErrSessionNotFound)
 
-	unlock, err := s.Lock(ctx, "s", session.DurableLockName("op"))
+	_, unlock, err := s.Lock(ctx, "s", session.DurableLockName("op"))
 	require.NoError(t, err)
 	last, err := s.Append(ctx, "s", 0, msg, snap)
 	require.NoError(t, err)
@@ -121,7 +121,9 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 	run := func(ctx context.Context, store *SessionStore, model *toolModel) (string, error) {
 		reg := tools.NewRegistry()
 		require.NoError(t, reg.Register(tool))
-		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{})
+		d, err := tools.NewDispatcher(reg, tools.DispatchConfig{MetadataOverrides: map[string]tools.MetadataOverride{
+			"lookup": {Danger: interfaces.DangerLow, ReadOnly: true},
+		}})
 		require.NoError(t, err)
 		agent, err := builder.Build(ctx, builder.Spec{
 			Client:   model,
@@ -168,7 +170,7 @@ func TestSessionLogResumeAcrossInstances(t *testing.T) {
 		types = append(types, ev.Type)
 	}
 	require.Equal(t, []string{
-		shared.SessionEventTurnStart, shared.SessionEventToolDefinitions, shared.SessionEventUserMessage, shared.SessionEventAssistantMessage,
+		shared.SessionEventSchema, shared.SessionEventTurnStart, shared.SessionEventToolDefinitions, shared.SessionEventUserMessage, shared.SessionEventAssistantMessage,
 		shared.SessionEventToolResult, shared.SessionEventAssistantMessage, shared.SessionEventTurnEnd,
 	}, types)
 	require.Positive(t, snapshots)

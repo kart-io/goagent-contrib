@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	agentcore "github.com/kart-io/goagent/core"
 	"github.com/kart-io/goagent/interfaces"
 )
 
@@ -503,73 +502,6 @@ func TestWebScraperTool_Stream(t *testing.T) {
 
 	if !received {
 		t.Error("应该从流接收数据")
-	}
-}
-
-// TestWebScraperTool_Batch 测试 Batch 方法
-func TestWebScraperTool_Batch(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`<html><body><h1>Batch Test</h1></body></html>`))
-	}))
-	defer server.Close()
-
-	tool := NewWebScraperTool()
-	ctx := context.Background()
-
-	inputs := []*interfaces.ToolInput{
-		{
-			Args: map[string]interface{}{
-				"url": server.URL,
-			},
-		},
-		{
-			Args: map[string]interface{}{
-				"url": server.URL,
-			},
-		},
-	}
-
-	outputs, err := tool.Batch(ctx, inputs)
-	if err != nil {
-		t.Errorf("批处理失败：%v", err)
-		return
-	}
-
-	if len(outputs) != 2 {
-		t.Errorf("期望 2 个输出，得到 %d", len(outputs))
-	}
-
-	for _, output := range outputs {
-		result := output.Result.(map[string]interface{})
-		if _, ok := result["title"]; !ok {
-			t.Error("title 应该存在")
-		}
-	}
-}
-
-// TestWebScraperTool_WithConfig 测试 WithConfig 方法
-func TestWebScraperTool_WithConfig(t *testing.T) {
-	tool := NewWebScraperTool()
-
-	// 应该返回相同的工具实例
-	// 使用适当的 RunnableConfig 结构体
-	cfg := agentcore.RunnableConfig{}
-	result := tool.WithConfig(cfg)
-	if result != tool {
-		t.Error("WithConfig 应该返回同一个实例")
-	}
-}
-
-// TestWebScraperTool_Pipe 测试 Pipe 方法
-func TestWebScraperTool_Pipe(t *testing.T) {
-	tool := NewWebScraperTool()
-
-	// Pipe 返回 nil
-	result := tool.Pipe(nil)
-	if result != nil {
-		t.Error("Pipe 应该返回 nil")
 	}
 }
 

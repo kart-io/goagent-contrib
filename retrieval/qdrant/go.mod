@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/kart-io/goagent v0.75.0
-	github.com/kart-io/goagent-contrib/retrieval v0.7.0
+	github.com/kart-io/goagent v0.90.0
+	github.com/kart-io/goagent-contrib/retrieval v0.11.0
 	github.com/qdrant/go-client v1.16.0
 	github.com/stretchr/testify v1.12.1
 )

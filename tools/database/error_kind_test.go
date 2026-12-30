@@ -27,13 +27,22 @@ func TestDatabaseErrorMessages(t *testing.T) {
 			contains: []string{"nosuchdriver", "c1"},
 		},
 		{
-			name: "数据库不可达视为依赖不可用",
+			name: "网络不通视为依赖不可用",
 			args: map[string]interface{}{
-				"connection": map[string]interface{}{"driver": "sqlite", "dsn": "file:/nonexistent-dir-goagent/x.db?mode=ro", "connection_id": "c2"},
+				"connection": map[string]interface{}{"driver": "mysql", "dsn": "u:p@tcp(127.0.0.1:1)/db?timeout=2s", "connection_id": "c2"},
 				"query":      "SELECT 1",
 			},
 			kind:     agentErrors.KindUnavailable,
-			contains: []string{"sqlite", "c2"},
+			contains: []string{"mysql", "c2"},
+		},
+		{
+			name: "DSN 指向的库打不开属调用方输入错误，重试无用",
+			args: map[string]interface{}{
+				"connection": map[string]interface{}{"driver": "sqlite", "dsn": "file:/nonexistent-dir-goagent/x.db?mode=ro", "connection_id": "c3"},
+				"query":      "SELECT 1",
+			},
+			kind:     agentErrors.KindInvalidInput,
+			contains: []string{"sqlite", "c3"},
 		},
 		{
 			name:     "参数校验失败向模型说明原因",

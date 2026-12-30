@@ -40,15 +40,14 @@ type Retriever interface {
 // does not dispatch calls to an embedding type's methods. Custom implementations
 // should use AsRetriever or NewFuncRetriever to obtain the Runnable contract.
 type BaseRetriever struct {
-	*core.BaseRunnable[string, []*interfaces.Document]
-
 	// TopK 返回的最大文档数
 	TopK int
 
 	// MinScore 最小分数阈值（过滤低分文档）
 	MinScore float64
 
-	// Name 检索器名称（用于日志和追踪），为空时观察路径用 retriever
+	// Name identifies the retriever in logs and traces; when empty, observe
+	// events use the path "retriever".
 	Name     string
 	retrieve func(context.Context, string) ([]*interfaces.Document, error)
 }
@@ -71,10 +70,9 @@ func AsRetriever(source interfaces.DocumentRetriever) Retriever {
 // NewBaseRetriever 创建基础检索器
 func NewBaseRetriever() *BaseRetriever {
 	return &BaseRetriever{
-		BaseRunnable: core.NewBaseRunnable[string, []*interfaces.Document](),
-		TopK:         4,
-		MinScore:     0.0,
-		Name:         "base_retriever",
+		TopK:     4,
+		MinScore: 0.0,
+		Name:     "base_retriever",
 	}
 }
 
@@ -123,23 +121,6 @@ func (r *BaseRetriever) Stream(ctx context.Context, query string) (<-chan core.S
 	}()
 
 	return outChan, nil
-}
-
-// Batch 批量执行
-func (r *BaseRetriever) Batch(ctx context.Context, queries []string) ([][]*interfaces.Document, error) {
-	return r.BaseRunnable.Batch(ctx, queries, r.Invoke)
-}
-
-// Pipe 连接到另一个 Runnable
-func (r *BaseRetriever) Pipe(next core.Runnable[[]*interfaces.Document, any]) core.Runnable[string, any] {
-	return core.NewRunnablePipe[string, []*interfaces.Document, any](r, next)
-}
-
-// WithConfig 配置 Retriever
-func (r *BaseRetriever) WithConfig(config core.RunnableConfig) core.Runnable[string, []*interfaces.Document] {
-	newRetriever := *r
-	newRetriever.BaseRunnable = r.BaseRunnable.WithConfig(config)
-	return &newRetriever
 }
 
 // GetRelevantDocuments invokes the bound implementation. An unbound base is a

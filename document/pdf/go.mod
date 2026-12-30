@@ -3,9 +3,9 @@ module github.com/kart-io/goagent-contrib/document/pdf
 go 1.27.0
 
 require (
-	github.com/kart-io/goagent v0.75.0
-	github.com/kart-io/goagent-contrib/document v0.6.0
-	github.com/kart-io/goagent-contrib/retrieval v0.7.0
+	github.com/kart-io/goagent v0.90.0
+	github.com/kart-io/goagent-contrib/document v0.9.0
+	github.com/kart-io/goagent-contrib/retrieval v0.11.0
 	github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728
 	github.com/stretchr/testify v1.12.1
 )

@@ -24,10 +24,12 @@ type sessionMetadata struct {
 }
 
 func appendMetadata(ctx context.Context, store session.Store, id string, meta sessionMetadata) (err error) {
-	unlock, err := store.Lock(ctx, id, "acp-metadata")
+	// 追加用带租约围栏的 lockCtx：锁在持有期间丢失时，写入随之失败而不是落到别的持有者之后。
+	lockCtx, unlock, err := store.Lock(ctx, id, "acp-metadata")
 	if err != nil {
 		return err
 	}
+	ctx = lockCtx
 	defer func() { err = errors.Join(err, unlock()) }()
 	ev, err := session.NewEvent(metadataType, meta)
 	if err != nil {

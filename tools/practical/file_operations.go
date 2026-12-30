@@ -15,7 +15,6 @@ import (
 type FileOperationsTool struct {
 	basePath       string
 	maxFileSize    int64
-	allowedPaths   []string
 	forbiddenPaths []string
 
 	// 内部委托的专门工具
@@ -30,12 +29,9 @@ type FileOperationsTool struct {
 // Deprecated: Use NewFileReadTool, NewFileWriteTool, etc. instead
 func NewFileOperationsTool(basePath string) *FileOperationsTool {
 	config := &FileToolConfig{
-		BasePath:    basePath,
-		MaxFileSize: 100 * 1024 * 1024, // 100MB
-		AllowedPaths: []string{
-			"/tmp",
-			"/var/tmp",
-		},
+		BasePath:          basePath,
+		MaxFileSize:       defaultMaxFileSize,
+		MaxExtractEntries: defaultMaxExtractEntries,
 		ForbiddenPaths: []string{
 			"/etc",
 			"/sys",
@@ -46,7 +42,6 @@ func NewFileOperationsTool(basePath string) *FileOperationsTool {
 	return &FileOperationsTool{
 		basePath:        basePath,
 		maxFileSize:     config.MaxFileSize,
-		allowedPaths:    config.AllowedPaths,
 		forbiddenPaths:  config.ForbiddenPaths,
 		readTool:        NewFileReadTool(config),
 		writeTool:       NewFileWriteTool(config),
@@ -191,29 +186,6 @@ func (t *FileOperationsTool) Stream(ctx context.Context, input *interfaces.ToolI
 	return ch, nil
 }
 
-// Batch 实现 Runnable 接口
-func (t *FileOperationsTool) Batch(ctx context.Context, inputs []*interfaces.ToolInput) ([]*interfaces.ToolOutput, error) {
-	outputs := make([]*interfaces.ToolOutput, len(inputs))
-	for i, input := range inputs {
-		output, err := t.Execute(ctx, input)
-		if err != nil {
-			return nil, err
-		}
-		outputs[i] = output
-	}
-	return outputs, nil
-}
-
-// Pipe 实现 Runnable 接口
-func (t *FileOperationsTool) Pipe(next agentcore.Runnable[*interfaces.ToolOutput, any]) agentcore.Runnable[*interfaces.ToolInput, any] {
-	return nil
-}
-
-// WithConfig 实现 Runnable 接口
-func (t *FileOperationsTool) WithConfig(config agentcore.RunnableConfig) agentcore.Runnable[*interfaces.ToolInput, *interfaces.ToolOutput] {
-	return t
-}
-
 // parseFileInput 解析输入参数
 func (t *FileOperationsTool) parseFileInput(input interface{}) (*fileParams, error) {
 	var params fileParams
@@ -240,7 +212,6 @@ func (t *FileOperationsTool) validatePath(path string) error {
 	config := &FileToolConfig{
 		BasePath:       t.basePath,
 		MaxFileSize:    t.maxFileSize,
-		AllowedPaths:   t.allowedPaths,
 		ForbiddenPaths: t.forbiddenPaths,
 	}
 	return validatePath(config, path)

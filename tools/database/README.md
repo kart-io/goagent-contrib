@@ -69,7 +69,7 @@ Database Query Tool 是一个安全的数据库查询工具，支持 MySQL、Pos
 
 - ⚠️ 含 `;` 且不以 `;` 结尾的语句会被拒绝；以 `;` 结尾的输入不做这项检查（`SELECT 1; DROP TABLE t;` 能通过），不能把它当作多语句防护
 - ✅ 阻止 SQL 注释（检测 `--` 和 `/*`）
-- ✅ 阻止 `UNION` / `UNION ALL`
+- ✅ 阻止 `UNION` / `UNION ALL`（只识别两侧都是空格的写法，换行或制表符分隔的不会拦下）
 - ✅ 阻止常见的恒真条件（如 `OR 1=1`、`OR '1'='1'`、`AND TRUE`）
 
 **重要提示：** 这些检查只是基础防护，**不能完全防止所有 SQL 注入攻击**。必须配合参数化查询使用。
@@ -161,9 +161,10 @@ output, err := tool.Execute(ctx, &interfaces.ToolInput{
 if err == nil {
     result := output.Result.(map[string]interface{})
     fmt.Printf("Rows affected: %d\n", result["rows_affected"])
-    fmt.Printf("Last insert ID: %d\n", result["last_insert_id"])
 }
 ```
+
+`last_insert_id` 只对 MySQL 和 SQLite 有意义。PostgreSQL 驱动不支持它，结果恒为 0；`execute` 也不返回 `RETURNING` 子句的结果。
 
 ### 更新数据
 
@@ -328,7 +329,7 @@ func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolI
 ```go
 {
     "rows_affected": 1,
-    "last_insert_id": 123,
+    "last_insert_id": 123,  // PostgreSQL 恒为 0
     "execution_time_ms": 23
 }
 ```
@@ -567,7 +568,8 @@ func buildQuery(table string, column string, value interface{}) (string, []inter
 **A:** 工具自动管理连接池：
 
 - 使用 `connection_id` 时，连接会被缓存
-- 未使用 `connection_id` 时，每次创建新连接
+- 未使用 `connection_id` 时，每次创建新连接，执行完即关闭
+- 同一工具实例可以并发调用；并发首次使用同一 `connection_id` 时只保留一个连接池
 - 调用 `Close()` 关闭所有缓存的连接
 - 复用缓存的连接前会先 ping，失效的连接会被丢弃并重建
 

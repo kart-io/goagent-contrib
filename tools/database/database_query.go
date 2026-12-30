@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,9 @@ import (
 	agentErrors "github.com/kart-io/goagent/errors"
 	"github.com/kart-io/goagent/interfaces"
 )
+
+// unionKeyword 匹配作为独立单词的 UNION，不论两侧是空白、括号还是紧跟在数字之后（1UNION）。
+var unionKeyword = regexp.MustCompile(`(?i)(?:^|[^a-z_])union(?:[^a-z0-9_]|$)`)
 
 // sanitizeQuery performs SQL query sanitization checks.
 //
@@ -49,7 +53,7 @@ func sanitizeQuery(query string) error {
 	upperQuery := strings.ToUpper(query)
 
 	// Check for multiple statements (basic check)
-	if strings.Contains(query, ";") && !strings.HasSuffix(query, ";") {
+	if strings.Contains(strings.TrimRight(query, "; \t\r\n"), ";") {
 		return agentErrors.New(agentErrors.KindInvalidInput, "multiple SQL statements not allowed")
 	}
 
@@ -59,7 +63,7 @@ func sanitizeQuery(query string) error {
 	}
 
 	// Check for UNION-based injection
-	if strings.Contains(upperQuery, " UNION ") || strings.Contains(upperQuery, " UNION ALL ") {
+	if unionKeyword.MatchString(query) {
 		return agentErrors.New(agentErrors.KindInvalidInput, "UNION statements not allowed for security")
 	}
 
@@ -169,7 +173,7 @@ func (t *DatabaseQueryTool) ArgsSchema() string {
 			},
 			"max_rows": map[string]interface{}{
 				"type":        "integer",
-				"default":     100,
+				"default":     t.maxRows,
 				"description": "Maximum rows to return",
 			},
 			"timeout": map[string]interface{}{

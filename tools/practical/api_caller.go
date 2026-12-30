@@ -26,16 +26,17 @@ import (
 type APICallerTool struct {
 	client         *httpclient.Client
 	defaultHeaders map[string]string
-	maxRetries     int
+	maxRetries     int // 含首次在内的默认总尝试次数
 	rateLimiter    *RateLimiter
 	responseCache  *ResponseCache
 }
 
 // NewAPICallerTool creates a new API caller tool
 func NewAPICallerTool() *APICallerTool {
+	const maxAttempts = 3
 	client := httpclient.NewClient(&httpclient.Config{
 		Timeout:          30 * time.Second,
-		RetryCount:       3,
+		RetryCount:       maxAttempts - 1, // resty 只计重试，不含首次
 		RetryWaitTime:    1 * time.Second,
 		RetryMaxWaitTime: 3 * time.Second,
 		Headers: map[string]string{
@@ -60,7 +61,7 @@ func NewAPICallerTool() *APICallerTool {
 		defaultHeaders: map[string]string{
 			"User-Agent": "AgentFramework/1.0",
 		},
-		maxRetries:    3,
+		maxRetries:    maxAttempts,
 		rateLimiter:   NewRateLimiter(100, time.Minute),
 		responseCache: NewResponseCache(100, 5*time.Minute),
 	}

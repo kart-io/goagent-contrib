@@ -1,10 +1,147 @@
-# Database Query Tool
+# tools/practical
 
-> 数据库查询工具位于子模块 `github.com/kart-io/goagent-contrib/tools/database`（`database.NewDatabaseQueryTool`，含 MySQL、PostgreSQL、SQLite 驱动，其中 SQLite 需要 cgo）。
+`github.com/kart-io/goagent-contrib/tools/practical` 提供一组实现 `interfaces.Tool` 的通用工具：文件读写、文件管理、压缩、监控，HTTP API 调用和网页抓取。数据库查询工具在 [`tools/database`](../database)。
+
+```bash
+go get github.com/kart-io/goagent-contrib/tools/practical
+```
+
+## 工具一览
+
+| 工具名 | 构造函数 | 操作 | 自报只读 | 自报输出不可信 |
+| --- | --- | --- | --- | --- |
+| `file_read` | `NewFileReadTool(config)` | `read`、`parse`、`info`、`analyze` | 是 | 否 |
+| `file_write` | `NewFileWriteTool(config)` | `write`、`append` | 否 | 否 |
+| `file_management` | `NewFileManagementTool(config)` | `delete`、`copy`、`move`、`list`、`search` | 否 | 否 |
+| `file_compression` | `NewFileCompressionTool(config)` | `compress`、`decompress`（`gzip`、`zip`） | 否 | 否 |
+| `file_watch` | `NewFileWatchTool(config)` | `watch` | 是 | 否 |
+| `api_caller` | `NewAPICallerTool()` | `GET`、`POST`、`PUT`、`DELETE`、`PATCH` | 否 | 否 |
+| `web_scraper` | `NewWebScraperTool()` | 抓取并提取标题、正文、链接、图片、元数据 | 是 | 是 |
+
+后两列是工具通过 `Descriptor()` 声明的 `interfaces.ToolMetadata`，“否”表示没有声明。`tools.Dispatcher` 不直接采信自报的只读，须由宿主登记，见[只读声明需宿主确认](#只读声明需宿主确认)。
+
+`NewFileOperationsTool(basePath)` 已废弃，它把上面五个文件工具的操作合在一个工具里，新代码直接用专门的工具。
+
+## 文件工具
+
+五个文件工具共用 `FileToolConfig`，参数都是 `operation`、`path`，按操作再加 `content`、`destination`、`pattern` 和 `options`。完整的参数定义见各工具的 `ArgsSchema()`。
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/kart-io/goagent-contrib/tools/practical"
+	"github.com/kart-io/goagent/interfaces"
+)
+
+func main() {
+	config := practical.DefaultFileToolConfig()
+	config.BasePath = "/srv/agent-data"
+
+	reader := practical.NewFileReadTool(config)
+	output, err := reader.Execute(context.Background(), &interfaces.ToolInput{
+		Args: map[string]interface{}{
+			"operation": "read",
+			"path":      "/srv/agent-data/notes.txt",
+		},
+	})
+	if err != nil {
+		fmt.Println("read failed:", err)
+		return
+	}
+	fmt.Println(output.Result)
+}
+```
+
+### 路径限制
+
+`path` 以及 `copy`、`move`、`file_compression` 的 `destination` 在操作前都按下面的规则检查：
+
+- 相对路径以 `BasePath` 为基准；没有设 `BasePath` 时才以进程当前工作目录为基准。含 `..` 分段的路径一律拒绝。
+- `BasePath`：非空时，路径必须在这个目录内。
+- `AllowedPaths`：非空时，路径必须在其中某个目录内。它与 `BasePath` 同时设置时，两者都要满足。
+- `ForbiddenPaths`：路径落在其中任一目录内就拒绝。默认是 `/etc`、`/sys`、`/proc`。
+
+判断依据是符号链接解析后的真实位置，所以 `BasePath` 内指向外部的链接会被拒绝。目标不存在的链接、成环的链接，以及有多个名字的硬链接文件也会被拒绝。
+
+`BasePath` 和 `AllowedPaths` 默认都为空，此时除 `ForbiddenPaths` 之外的路径都能访问，交给模型使用前至少应设置其中一个。检查与实际操作之间有时间差，如果有其他进程能在这个间隙改动目录内的链接，仍须靠操作系统权限或容器隔离。
+
+传 `nil` 等于用 `DefaultFileToolConfig()`。
+
+### 大小限制
+
+- `MaxFileSize` 限制 `read` 能读取的文件大小，也限制一次解压写出的总字节数。默认 100MB，不大于 0 时按默认值。
+- `parse` 不受它限制；`info` 和 `analyze` 遇到达到上限的文件会跳过校验和与类型检测。
+- `MaxExtractEntries` 限制一次 zip 解压的条目数。默认 10000，不大于 0 时按默认值。
+
+### 写入与解压
+
+- `file_write` 的 `write`、压缩和解压都先写临时文件再改名，中途失败不会留下写了一半的目标文件。`append` 与 `copy` 直接写目标文件。
+- `write` 的 `options.permissions` 是 `0` 到 `0777` 的八进制字符串，例如 `"0600"`，只在新建文件时使用，覆盖已有文件沿用原权限。
+- `copy` 的目标与源是同一个文件时返回错误，包括经符号链接指向同一文件的情况。
+- zip 内每个条目的落点都要通过上面的路径检查。条目是符号链接时，只还原指向解压目录内、且不含 `..` 的相对链接。
+
+### file_watch
+
+每秒检查一次文件的修改时间和大小，发现变化或文件被删除后返回，最长阻塞 30 秒。`options.follow` 为 `true` 时持续记录变化直到超时或 ctx 取消。超时和 ctx 取消都按成功返回，结果是已经记录到的变化，可能为空；超时的结果里 `info.timeout` 为 `true`。
+
+## api_caller
+
+发起 HTTP 请求，`url` 必填，只接受带主机名的 `http`、`https` 地址，其他地址不发请求、直接按输入错误返回。其余参数有 `method`、`headers`、`params`、`body`、`auth`、`retry`、`cache`、`follow_redirects`、`timeout`。
+
+```go
+caller := practical.NewAPICallerTool()
+output, err := caller.Execute(ctx, &interfaces.ToolInput{
+	Args: map[string]interface{}{
+		"url":    "https://api.example.com/v1/items",
+		"method": "GET",
+		"params": map[string]interface{}{"page": 1},
+		"auth": map[string]interface{}{
+			"type":        "bearer",
+			"credentials": map[string]interface{}{"token": token},
+		},
+	},
+})
+```
+
+- 认证：`auth.type` 与 `auth.credentials` 的字段对应为 `basic`（`username`、`password`）、`bearer`（`token`）、`api_key`（`key`，另有 `location`、`name`）、`oauth2`（`access_token`，只是把它作为 Bearer 令牌发送，不做 OAuth 流程）。
+- 限流：每个工具实例每分钟最多 100 次调用，超出返回 `KindRateLimited` 错误。
+- 超时：`timeout` 是每次尝试的秒数，默认 30，负值返回错误。它不限制含重试的总时长，总时长用 `ctx` 控制。
+- 重试：网络错误和 5xx 响应会重试，对 `POST`、`PUT`、`DELETE`、`PATCH` 也一样，接口不幂等时可能重复提交。`retry.max_attempts` 是含首次在内的总次数；`retry`、`timeout`、`follow_redirects` 都用默认值时最多请求 4 次。
+- 重定向：默认跟随。`follow_redirects` 为 `false` 时原样返回 3xx 响应，目标地址在结果的 `headers` 里。
+- 缓存：`cache` 为 `true` 时缓存 GET 响应，每个实例最多 100 条，保留 5 分钟，满了先淘汰最早写入的；命中时结果里 `cached` 为 `true`。缓存键由 `url`、`params`、`headers`、`auth` 和 `follow_redirects` 算出。命中的结果之间共用 `headers` 和 `body`，要修改先复制。
+
+这个工具能发写请求，所以没有声明只读；它的输出也没有标为不可信。用它访问不受宿主控制的接口时，宿主需要自己决定如何对待返回内容。
+
+## web_scraper
+
+只发 GET 请求，只接受 `http` 和 `https` 地址，最多跟随 10 次重定向。`url` 必填；`selectors` 可以用 CSS 选择器指定 `title`、`content`、`links`、`images` 和自定义字段 `custom`；`extract_metadata` 默认 `true`；`max_content_length` 默认 10000，在 Go 代码里直接构造参数时须传 `float64`，传 `int` 会被忽略。
+
+```go
+scraper := practical.NewWebScraperTool()
+output, err := scraper.Execute(ctx, &interfaces.ToolInput{
+	Args: map[string]interface{}{
+		"url": "https://example.com/article",
+		"selectors": map[string]interface{}{
+			"content": "article",
+		},
+	},
+})
+```
+
+工具本身不限制目标地址，也不拦截内网地址。要限制可抓取的范围，由宿主在授权环节对 `url` 做判断。
+
+## 多个主体共用一个工具实例
+
+- `api_caller` 与 `web_scraper` 不保存 Cookie：响应的 `Set-Cookie` 不会进入之后的调用，也不会进入重定向后的请求。需要登录态时由调用方在 `api_caller` 的 `headers` 中显式传入。
+- `api_caller` 的响应缓存（`cache: true`）按 URL、查询参数、请求头和认证信息区分，不同主体不会读到彼此的响应。缓存键是摘要，不含凭据原文。
 
 ## 只读声明需宿主确认
 
-本模块的 `file_read`、`file_watch`、`web_scraper` 自报只读，但 goagent v0.80.0 的 `tools.Dispatcher` 只认宿主登记的值。未登记时它们按非只读处理：污点上下文中的调用转人工审批，中断的调用不会自动重试。确认后在 `DispatchConfig.MetadataOverrides` 中登记：
+本模块的 `file_read`、`file_watch`、`web_scraper` 自报只读，但 `tools.Dispatcher` 只认宿主登记的值。未登记时它们按非只读处理：污点上下文中的调用转人工审批，中断的调用不会自动重试。确认后在 `DispatchConfig.MetadataOverrides` 中登记：
 
 ```go
 dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{
@@ -19,613 +156,12 @@ dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{
 
 用 `builder` 装配裸工具时，同样的内容填在 `builder.Spec.ToolOverrides`。
 
-## 多个主体共用一个工具实例
-
-- `api_caller` 与 `web_scraper` 不保存 Cookie：响应的 `Set-Cookie` 不会进入之后的调用，也不会进入重定向后的请求。需要登录态时由调用方在 `api_caller` 的 `headers` 中显式传入。
-- `api_caller` 的响应缓存（`cache: true`）按 URL、查询参数、请求头和认证信息区分，不同主体不会读到彼此的响应。缓存键是摘要，不含凭据原文。
-
-## ⚠️ 安全警告
-
-**必须使用参数化查询！永远不要直接拼接用户输入到 SQL 查询中。**
-
-SQL 注入是最危险的安全漏洞之一，可能导致：
-
-- 数据泄露（窃取敏感信息）
-- 数据篡改（修改或删除数据）
-- 权限提升（获取管理员权限）
-- 服务器控制（执行系统命令）
-
-### ✅ 正确用法 - 参数化查询
-
-```go
-// 安全：使用参数化查询
-output, err := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver": "mysql",
-            "dsn":    "user:password@tcp(localhost:3306)/dbname",
-        },
-        "query":  "SELECT * FROM users WHERE id = ? AND status = ?",
-        "params": []interface{}{userID, "active"},  // 参数独立传递
-    },
-})
-```
-
-### ❌ 错误用法 - 字符串拼接（危险！）
-
-```go
-// 危险！容易受到 SQL 注入攻击
-userInput := "1 OR 1=1" // 恶意输入
-query := fmt.Sprintf("SELECT * FROM users WHERE id = %s", userInput)
-
-// 这会执行：SELECT * FROM users WHERE id = 1 OR 1=1
-// 结果：返回所有用户数据！
-```
-
-## 概述
-
-Database Query Tool 是一个安全的数据库查询工具，支持 MySQL、PostgreSQL 和 SQLite 数据库。通过内置的安全检查机制和参数化查询支持，帮助防止 SQL 注入攻击。
-
-**核心特性：**
-
-- 🔒 SQL 注入防护 - 基础的查询安全检查
-- 🗄️ 多数据库支持 - MySQL, PostgreSQL, SQLite
-- 🔄 连接池管理 - 自动管理数据库连接
-- 💼 事务支持 - 支持多语句事务执行
-- ⏱️ 超时控制 - 防止长时间查询
-- 📊 结果限制 - 可配置的最大返回行数
-
-## 支持的数据库
-
-| 数据库 | Driver | DSN 示例 |
-|--------|--------|----------|
-| MySQL | `mysql` | `user:password@tcp(localhost:3306)/dbname` |
-| PostgreSQL | `postgres` | `postgres://user:password@localhost/dbname?sslmode=disable` |
-| SQLite | `sqlite` | `/path/to/database.db` 或 `:memory:` |
-
-## 安全特性
-
-### 1. 基础 SQL 注入防护
-
-工具包含 `sanitizeQuery` 函数，提供基础的安全检查：
-
-- ✅ 阻止多语句执行（检测 `;`）
-- ✅ 阻止 SQL 注释（检测 `--` 和 `/*`）
-
-**重要提示：** 这些检查只是基础防护，**不能完全防止所有 SQL 注入攻击**。必须配合参数化查询使用。
-
-### 2. 操作模式隔离
-
-不同的操作使用不同的模式，防止误用：
-
-- `query` - 只允许 SELECT/SHOW/DESCRIBE 语句
-- `execute` - 只允许 INSERT/UPDATE/DELETE 语句
-- `transaction` - 事务模式，支持多语句
-
-### 3. ���数化查询支持
-
-通过 `params` 字段传递参数，参数会被安全地转义：
-
-```go
-// 数据库驱动会自动转义参数
-"query":  "SELECT * FROM users WHERE name = ? AND age > ?",
-"params": []interface{}{"Alice", 18},
-```
-
-## 使用示例
-
-### 基本查询
-
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-
-    "github.com/kart-io/goagent/interfaces"
-    "github.com/kart-io/goagent-contrib/tools/practical"
-)
-
-func main() {
-    tool := database.NewDatabaseQueryTool()
-    ctx := context.Background()
-
-    // 执行 SELECT 查询
-    output, err := tool.Execute(ctx, &interfaces.ToolInput{
-        Args: map[string]interface{}{
-            "connection": map[string]interface{}{
-                "driver": "mysql",
-                "dsn":    "user:password@tcp(localhost:3306)/mydb",
-            },
-            "query":     "SELECT id, name, email FROM users WHERE status = ?",
-            "params":    []interface{}{"active"},
-            "operation": "query",
-            "max_rows":  100,
-        },
-    })
-
-    if err != nil {
-        fmt.Printf("Error: %v\n", err)
-        return
-    }
-
-    result := output.Result.(map[string]interface{})
-    columns := result["columns"].([]string)
-    rows := result["rows"].([][]interface{})
-
-    fmt.Printf("Columns: %v\n", columns)
-    fmt.Printf("Row count: %d\n", len(rows))
-
-    for i, row := range rows {
-        fmt.Printf("Row %d: %v\n", i+1, row)
-    }
-}
-```
-
-### 插入数据
-
-```go
-output, err := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver": "postgres",
-            "dsn":    "postgres://user:pass@localhost/db?sslmode=disable",
-        },
-        "query":     "INSERT INTO users (name, email) VALUES ($1, $2)",
-        "params":    []interface{}{"Alice", "alice@example.com"},
-        "operation": "execute",
-    },
-})
-
-if err == nil {
-    result := output.Result.(map[string]interface{})
-    fmt.Printf("Rows affected: %d\n", result["rows_affected"])
-    fmt.Printf("Last insert ID: %d\n", result["last_insert_id"])
-}
-```
-
-### 更新数据
-
-```go
-output, err := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver": "sqlite",
-            "dsn":    "/tmp/test.db",
-        },
-        "query":     "UPDATE users SET status = ? WHERE id = ?",
-        "params":    []interface{}{"inactive", 123},
-        "operation": "execute",
-    },
-})
-```
-
-### 事务执行
-
-```go
-output, err := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver":        "mysql",
-            "dsn":           "user:pass@tcp(localhost:3306)/db",
-            "connection_id": "my_connection", // 复用连接
-        },
-        "operation": "transaction",
-        "transaction": []interface{}{
-            map[string]interface{}{
-                "query":  "INSERT INTO accounts (user_id, balance) VALUES (?, ?)",
-                "params": []interface{}{1, 1000},
-            },
-            map[string]interface{}{
-                "query":  "INSERT INTO transactions (from_account, amount) VALUES (?, ?)",
-                "params": []interface{}{1, 1000},
-            },
-        },
-    },
-})
-
-if err != nil {
-    fmt.Println("Transaction rolled back:", err)
-} else {
-    result := output.Result.(map[string]interface{})
-    fmt.Printf("Transaction committed: %d queries executed\n",
-        result["queries_executed"])
-}
-```
-
-### 连接复用
-
-```go
-// 第一次请求，创建并缓存连接
-output1, _ := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver":        "mysql",
-            "dsn":           "user:pass@tcp(localhost:3306)/db",
-            "connection_id": "shared_conn", // 连接标识符
-        },
-        "query": "SELECT * FROM users LIMIT 10",
-    },
-})
-
-// ��二次请求，复用已有连接
-output2, _ := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver":        "mysql",
-            "connection_id": "shared_conn", // 复用相同标识符
-            // dsn 可以省略，使用已缓存的连接
-        },
-        "query": "SELECT * FROM products LIMIT 10",
-    },
-})
-
-// 使用完毕后关闭所有连接
-tool.Close()
-```
-
-### 超时控制
-
-```go
-output, err := tool.Execute(ctx, &interfaces.ToolInput{
-    Args: map[string]interface{}{
-        "connection": map[string]interface{}{
-            "driver": "postgres",
-            "dsn":    "postgres://user:pass@localhost/db",
-        },
-        "query":   "SELECT * FROM large_table",
-        "timeout": 5, // 5 秒超时
-    },
-})
-```
-
-## API 参考
-
-### NewDatabaseQueryTool
-
-```go
-func NewDatabaseQueryTool() *DatabaseQueryTool
-```
-
-创建一个新的数据库查询工具实例。
-
-**默认配置：**
-
-- `maxRows`: 1000
-- `timeout`: 30 秒
-
-### Execute
-
-```go
-func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolInput) (*interfaces.ToolOutput, error)
-```
-
-执行数据库操作。
-
-### 输入参数（input.Args）
-
-#### connection (object, 必需)
-
-数据库连接配置：
-
-```go
-{
-    "driver": "mysql",           // 必需：数据库驱动
-    "dsn": "connection_string",  // DSN 连接字符串
-    "connection_id": "my_conn"   // 可选：连接标识符，用于复用
-}
-```
-
-#### 其他参数
-
-| 参数 | 类型 | 必需 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `query` | string | 条件必需 | - | SQL 查询语句（query/execute 模式） |
-| `params` | []interface{} | 可选 | [] | 查询参数（参数化查询） |
-| `operation` | string | 可选 | "query" | 操作类型：query/execute/transaction |
-| `transaction` | []object | 条件必需 | - | 事务语句列表（transaction 模式） |
-| `max_rows` | int | 可选 | 1000 | 最大返回行数 |
-| `timeout` | int | 可选 | 30 | 超时时间（秒） |
-
-### 输出格式
-
-#### query 操作
-
-```go
-{
-    "columns": ["id", "name", "email"],
-    "rows": [
-        [1, "Alice", "alice@example.com"],
-        [2, "Bob", "bob@example.com"]
-    ],
-    "execution_time_ms": 45
-}
-```
-
-#### execute 操作
-
-```go
-{
-    "rows_affected": 1,
-    "last_insert_id": 123,
-    "execution_time_ms": 23
-}
-```
-
-#### transaction 操作
-
-```go
-{
-    "transaction_results": [
-        {"step": 0, "rows_affected": 1, "last_insert_id": 100},
-        {"step": 1, "rows_affected": 1, "last_insert_id": 200}
-    ],
-    "total_rows_affected": 2,
-    "queries_executed": 2,
-    "execution_time_ms": 67
-}
-```
-
-### Close
-
-```go
-func (t *DatabaseQueryTool) Close() error
-```
-
-关闭所有缓存的数据库连接。
-
-## 连接池配置
-
-工具自动配置连接池参数：
-
-```go
-db.SetMaxOpenConns(10)               // 最大连接数
-db.SetMaxIdleConns(5)                // 最大空闲连接
-db.SetConnMaxLifetime(5 * time.Minute) // 连接最大生命周期
-```
-
-## 安全最佳实践
-
-### 1. 始终使用参数化查询
-
-```go
-// ✅ 安全
-"query":  "SELECT * FROM users WHERE email = ?",
-"params": []interface{}{userEmail}
-
-// ❌ 危险
-query := fmt.Sprintf("SELECT * FROM users WHERE email = '%s'", userEmail)
-```
-
-### 2. 验证表名和列名
-
-参数化查询**不能**用于表名和列名：
-
-```go
-// ❌ 不生效：参数化不适用于表名
-"query":  "SELECT * FROM ? WHERE id = ?",
-"params": []interface{}{tableName, id}  // tableName 不会被转义
-
-// ✅ 推荐：使用白名单验证表名
-allowedTables := map[string]bool{
-    "users": true,
-    "products": true,
-}
-
-if !allowedTables[tableName] {
-    return errors.New("invalid table name")
-}
-
-query := fmt.Sprintf("SELECT * FROM %s WHERE id = ?", tableName)
-```
-
-### 3. 限制查询结果
-
-```go
-// 防止返回过多数据
-"max_rows": 100,  // 限制最多返回 100 行
-```
-
-### 4. 使用超时
-
-```go
-// 防止长时间运行的查询
-"timeout": 30,  // 30 秒超时
-```
-
-### 5. 最小权限原则
-
-```go
-// 为应用创建专用数据库用户，只授予必要权限
-// ✅ 推荐：只读用户
-CREATE USER 'app_readonly'@'localhost' IDENTIFIED BY 'password';
-GRANT SELECT ON mydb.* TO 'app_readonly'@'localhost';
-
-// ⚠️ 避免：使用 root 或高权限账号
-```
-
-### 6. 敏感数据脱敏
-
-```go
-// 查询后脱敏敏感数据
-result := output.Result.(map[string]interface{})
-rows := result["rows"].([][]interface{})
-
-for _, row := range rows {
-    // 假设第 3 列是手机号
-    if phone, ok := row[2].(string); ok && len(phone) > 4 {
-        row[2] = phone[:3] + "****" + phone[len(phone)-4:]
-    }
-}
-```
-
-### 7. 记录审计日志
-
-```go
-// 记录所有数据库操作
-logger.Info("database query",
-    "operation", operation,
-    "query", sanitizedQuery,  // 不要记录参数值！
-    "user", userID,
-    "timestamp", time.Now(),
-)
-```
-
-## 常见 SQL 注入攻击示例
-
-### Union-based 注入
-
-```go
-// 恶意输入
-userInput := "1 UNION SELECT username, password FROM admin"
-
-// ❌ 危险：字符串拼接
-query := fmt.Sprintf("SELECT * FROM products WHERE id = %s", userInput)
-// 执行：SELECT * FROM products WHERE id = 1 UNION SELECT username, password FROM admin
-// 结果：泄露管理员账号密码
-
-// ✅ 安全：参数化查询
-"query":  "SELECT * FROM products WHERE id = ?",
-"params": []interface{}{userInput}
-// 参��会被转义为字符串 "1 UNION SELECT username, password FROM admin"
-// 查询会失败或返回空结果
-```
-
-### Boolean-based 注入
-
-```go
-// 恶意输入
-username := "admin' OR '1'='1"
-
-// ❌ 危险
-query := fmt.Sprintf("SELECT * FROM users WHERE username = '%s'", username)
-// 执行：SELECT * FROM users WHERE username = 'admin' OR '1'='1'
-// 结果：返回所有用户
-
-// ✅ 安全
-"query":  "SELECT * FROM users WHERE username = ?",
-"params": []interface{}{username}
-// username 会被转义，条件永远为 false
-```
-
-### Comment-based 注入
-
-```go
-// 恶意输入
-password := "' OR 1=1--"
-
-// ❌ 危险
-query := fmt.Sprintf("SELECT * FROM users WHERE password = '%s' AND status = 'active'", password)
-// 执行：SELECT * FROM users WHERE password = '' OR 1=1--' AND status = 'active'
-// 注释掉了后面的条件
-
-// ✅ 安全：sanitizeQuery 会检测 -- 并拒绝
-```
-
-### Stacked Queries 注入
-
-```go
-// 恶意输入
-id := "1; DROP TABLE users"
-
-// ❌ 危险
-query := fmt.Sprintf("SELECT * FROM products WHERE id = %s", id)
-// 执行：SELECT * FROM products WHERE id = 1; DROP TABLE users
-// 结果：删除 users 表！
-
-// ✅ 安全：sanitizeQuery 会检测多语句并拒绝
-```
-
-## 常见问题
-
-### Q1: 为什么我的查询被拒绝了？
-
-**A:** 检查以下几点：
-
-1. 操作模式是否正确（query 用于 SELECT，execute 用于 INSERT/UPDATE/DELETE）
-2. 查询是否包含被禁止的字符（`;`, `--`, `/*`）
-3. 是否提供了必需的参数
-
-### Q2: 如何处理动态表名或列名？
-
-**A:** 参数化查询不适用于表名和列名，使用白名单：
-
-```go
-func buildQuery(table string, column string, value interface{}) (string, []interface{}, error) {
-    // 白名单验证
-    allowedTables := map[string]bool{"users": true, "products": true}
-    allowedColumns := map[string]bool{"id": true, "name": true, "status": true}
-
-    if !allowedTables[table] {
-        return "", nil, errors.New("invalid table")
-    }
-    if !allowedColumns[column] {
-        return "", nil, errors.New("invalid column")
-    }
-
-    // 安全拼接表名和列名，参数化值
-    query := fmt.Sprintf("SELECT * FROM %s WHERE %s = ?", table, column)
-    return query, []interface{}{value}, nil
-}
-```
-
-### Q3: 事务失败后会自动回滚吗？
-
-**A:** 是的，如果事务中的任何语句失败，整个事务会自动回滚：
-
-```go
-// 如果第二条语句失败，第一条插入也会被回滚
-"transaction": [
-    {"query": "INSERT INTO accounts ...", "params": [...]},
-    {"query": "INSERT INTO invalid_table ...", "params": [...]}, // 失败
-]
-```
-
-### Q4: 连接池是如何管理的？
-
-**A:** 工具自动管理连接池：
-
-- 使用 `connection_id` 时，连接会被缓存
-- 未使用 `connection_id` 时，每次创建新连接
-- 调用 `Close()` 关闭所有缓存的连接
-- 连接会定期健康检查（ping）
-
-### Q5: 如何处理大结果集？
-
-**A:** 使用以下策略：
-
-```go
-// 1. 限制返回行数
-"max_rows": 100
-
-// 2. 使用分页
-"query": "SELECT * FROM users LIMIT ? OFFSET ?",
-"params": []interface{}{limit, offset}
-
-// 3. 只查询需要的列
-"query": "SELECT id, name FROM users"  // 而不是 SELECT *
-```
-
-## 相关文档
-
-- [错误处理指南](https://github.com/kart-io/goagent/blob/master/errors/README.md)
-
-## 贡献
-
-**发现安全漏洞？**
-
-请通过私密渠道报告，不要公开披露：
-
-1. 发送邮件至安全团队
-2. 或通过 GitHub Security Advisory
-
-**改进建议：**
-
-1. 提交 GitHub Issue
-2. 提交 Pull Request
-3. 参与代码审查
-
-## 许可证
-
-本项目遵循 GoAgent 项目的许可证。
+登记与否的影响：
+
+- 运行中断后恢复时，登记为只读的工具会自动重跑。其余工具遇到已经开始但没有完成的调用时，除非声明了持久策略，否则交给宿主处理。
+- 读到不可信输出之后运行会带上污点，此后调用非只读工具需要审批。抓过网页的运行再调用 `file_write`、`api_caller` 等工具就会走到这一步。污点记在 ctx 绑定的 `state.UnifiedState` 上，ctx 没有绑定时不记录，也就不会触发审批。
+- `web_scraper` 自报的 `UntrustedOutput` 不需要登记就生效，但登记的内容会整体替换自报值，所以上面的例子里要写上它。
+- `file_read` 和 `api_caller` 没有声明 `UntrustedOutput`，读到的内容不会让运行带上污点，即使它来自外部。需要时在登记时加上。
+- 带污点的运行调用只读工具不需要审批，因此登记 `web_scraper` 为只读后，它可以不经审批抓取任意地址。要防止数据被拼进地址带出去，在授权环节限制它的 `url`。
+
+结果缓存中间件与上面的登记无关，它只缓存 `CachingConfig.ReadOnlyTools`（或 `WithReadOnlyTools`）列出的工具。不要把 `file_watch` 列进去，否则缓存有效期内的调用都会拿到第一次监控的结果；`file_read` 需要读到最新内容时同样不要列。

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -91,7 +92,8 @@ func sanitizeQuery(query string) error {
 // - Consider implementing query templates or whitelists for production use
 // - Enable query logging and monitoring for suspicious patterns
 type DatabaseQueryTool struct {
-	connections map[string]*sql.DB
+	mu          sync.Mutex         // 保护 connections；持锁时不做网络操作
+	connections map[string]*sql.DB // 按 connection_id 保留的连接
 	maxRows     int
 	timeout     time.Duration
 }
@@ -197,6 +199,10 @@ func (t *DatabaseQueryTool) Execute(ctx context.Context, input *interfaces.ToolI
 	if err != nil {
 		return nil, agentErrors.Wrapf(err, agentErrors.KindOf(err), "connection error (driver %q, connection_id %q)", params.Connection.Driver, params.Connection.ConnectionID)
 	}
+	if params.Connection.ConnectionID == "" {
+		// 没有标识的连接不会再被用到
+		defer closeConnection(db, params.Connection)
+	}
 
 	// Create context with timeout
 	queryCtx, cancel := context.WithTimeout(ctx, time.Duration(params.Timeout)*time.Second)
@@ -259,21 +265,44 @@ func (t *DatabaseQueryTool) Stream(ctx context.Context, input *interfaces.ToolIn
 	return ch, nil
 }
 
-// getConnection gets or creates a database connection
+// maxOpenConns 是每个连接池的连接数上限。
+const maxOpenConns = 10
+
+func closeConnection(db *sql.DB, config connectionConfig) {
+	if err := db.Close(); err != nil {
+		slog.Error("failed to close database connection",
+			"error", err,
+			"connection_id", config.ConnectionID,
+			"driver", config.Driver,
+			"component", "database_query_tool")
+	}
+}
+
+// getConnection gets or creates a database connection.
+// 未指定 connection_id 时，返回的连接由调用方关闭。
 func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, error) {
 	// Check for existing connection
 	if config.ConnectionID != "" {
-		if db, exists := t.connections[config.ConnectionID]; exists {
+		t.mu.Lock()
+		db, exists := t.connections[config.ConnectionID]
+		t.mu.Unlock()
+		if exists {
 			// Verify connection is still alive
 			// NOTE: Using background context with timeout for connection health check
 			// as this is a maintenance operation independent of request context
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := db.PingContext(ctx); err == nil {
+			// 连接全被占用时 Ping 等不到连接，不代表连接已失效，关闭会让排队的查询失败
+			if err := db.PingContext(ctx); err == nil || db.Stats().InUse >= maxOpenConns {
 				return db, nil
 			}
-			// Connection is dead, remove it
-			delete(t.connections, config.ConnectionID)
+			// Connection is dead, remove it；其他调用可能已换上新连接，只移除失效的这个
+			t.mu.Lock()
+			if t.connections[config.ConnectionID] == db {
+				delete(t.connections, config.ConnectionID)
+			}
+			t.mu.Unlock()
+			closeConnection(db, config)
 		}
 	}
 
@@ -291,7 +320,7 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 	}
 
 	// Configure connection pool
-	db.SetMaxOpenConns(10)
+	db.SetMaxOpenConns(maxOpenConns)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
 
@@ -301,20 +330,23 @@ func (t *DatabaseQueryTool) getConnection(config connectionConfig) (*sql.DB, err
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
-		if closeErr := db.Close(); closeErr != nil {
-			slog.Error("failed to close database connection",
-				"error", closeErr,
-				"connection_id", config.ConnectionID,
-				"driver", config.Driver,
-				"component", "database_query_tool",
-				"operation", "getConnection")
-		}
+		closeConnection(db, config)
 		return nil, agentErrors.Wrap(err, pingErrorKind(err), "ping database")
 	}
 
 	// Store connection if ID provided
 	if config.ConnectionID != "" {
-		t.connections[config.ConnectionID] = db
+		t.mu.Lock()
+		existing, exists := t.connections[config.ConnectionID]
+		if !exists {
+			t.connections[config.ConnectionID] = db
+		}
+		t.mu.Unlock()
+		if exists {
+			// 并发的调用已先建好，沿用它的
+			closeConnection(db, config)
+			return existing, nil
+		}
 	}
 
 	return db, nil
@@ -604,6 +636,8 @@ func (t *DatabaseQueryTool) parseDBInput(input interface{}) (*dbParams, error) {
 
 // Close closes all database connections
 func (t *DatabaseQueryTool) Close() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	for id, db := range t.connections {
 		if err := db.Close(); err != nil {
 			return agentErrors.Wrapf(err, agentErrors.KindInternal, "failed to close connection %q", id)

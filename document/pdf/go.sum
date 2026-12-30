@@ -38,10 +38,10 @@ github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8i
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
 github.com/kart-io/goagent v0.89.0 h1:yAItRLObi9dP7VkUgPiVdXKbj1dP+2pOKAdSa3bnSlU=
 github.com/kart-io/goagent v0.89.0/go.mod h1:BoFFSyCI2NQi5Ofszd4M0MJ30lHEnN3eUQVU2MIR7oU=
-github.com/kart-io/goagent-contrib/document v0.8.0 h1:b7CnCQUUIPY1Ujj5o+1KzdoTG4hRdilpsMoJuX9SfLM=
-github.com/kart-io/goagent-contrib/document v0.8.0/go.mod h1:vYlAVFDvZfxNH8DsdincRiFDkTbu7McwM9cLpXdqT2Y=
-github.com/kart-io/goagent-contrib/retrieval v0.9.0 h1:ApmZV/Nib8N+nTYhuOZRklRcFxv7qMYnP4rAGLJi4I4=
-github.com/kart-io/goagent-contrib/retrieval v0.9.0/go.mod h1:QX5IFaOT+bplfsCBBCf/zfv2f9FhbGpzUnWWL4i+WeI=
+github.com/kart-io/goagent-contrib/document v0.9.0 h1:/xKAsaojhJLaUduA7Ick3w+lpBOJzCxwuolXyNQSsY4=
+github.com/kart-io/goagent-contrib/document v0.9.0/go.mod h1:S4ayeXcqZhxmH9cs84N6IdSi+bH1KEm83KHEI3E7ehM=
+github.com/kart-io/goagent-contrib/retrieval v0.11.0 h1:kf/qD22oEqBmDTvnpfOiYIU9A/3VFyMi7cMzG9rgv18=
+github.com/kart-io/goagent-contrib/retrieval v0.11.0/go.mod h1:GiyrI9cge5LfbmMmNXxRIbw2UpGlvwSO8KsqX4xGZGM=
 github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728 h1:QwWKgMY28TAXaDl+ExRDqGQltzXqN/xypdKP86niVn8=
 github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728/go.mod h1:1fEHWurg7pvf5SG6XNE5Q8UZmOwex51Mkx3SLhrW5B4=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=

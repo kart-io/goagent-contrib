@@ -55,8 +55,8 @@ github.com/jinzhu/inflection v1.0.0 h1:K317FqzuhWc8YvSVlFMCCUb36O/S9MCKRDI7QkRKD
 github.com/jinzhu/inflection v1.0.0/go.mod h1:h+uFLlag+Qp1Va5pdKtLDYj+kHp5pxUVkryuEj+Srlc=
 github.com/jinzhu/now v1.1.5 h1:/o9tlHleP7gOFmsnYNz3RGnqzefHA47wQpKrrdTIwXQ=
 github.com/jinzhu/now v1.1.5/go.mod h1:d3SSVoowX0Lcu0IBviAWJpolVfI5UJVZZ7cO71lE/z8=
-github.com/kart-io/goagent v0.88.0 h1:VT2kstza6+5P2hfJRd0EHiI7TFRn4GA98LlYRFFRsgc=
-github.com/kart-io/goagent v0.88.0/go.mod h1:BoFFSyCI2NQi5Ofszd4M0MJ30lHEnN3eUQVU2MIR7oU=
+github.com/kart-io/goagent v0.89.0 h1:yAItRLObi9dP7VkUgPiVdXKbj1dP+2pOKAdSa3bnSlU=
+github.com/kart-io/goagent v0.89.0/go.mod h1:BoFFSyCI2NQi5Ofszd4M0MJ30lHEnN3eUQVU2MIR7oU=
 github.com/mattn/go-sqlite3 v1.14.22 h1:2gZY6PC6kBnID23Tichd1K+Z0oS6nE/XwU+Vz/5o4kU=
 github.com/mattn/go-sqlite3 v1.14.22/go.mod h1:Uh1q+B4BYcTPb+yiD3kU8Ct7aC0hY9fxUwlHK0RXw+Y=
 github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=

@@ -36,8 +36,8 @@ github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aN
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=
 github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
-github.com/kart-io/goagent v0.88.0 h1:VT2kstza6+5P2hfJRd0EHiI7TFRn4GA98LlYRFFRsgc=
-github.com/kart-io/goagent v0.88.0/go.mod h1:BoFFSyCI2NQi5Ofszd4M0MJ30lHEnN3eUQVU2MIR7oU=
+github.com/kart-io/goagent v0.89.0 h1:yAItRLObi9dP7VkUgPiVdXKbj1dP+2pOKAdSa3bnSlU=
+github.com/kart-io/goagent v0.89.0/go.mod h1:BoFFSyCI2NQi5Ofszd4M0MJ30lHEnN3eUQVU2MIR7oU=
 github.com/kart-io/goagent-contrib/document v0.8.0 h1:b7CnCQUUIPY1Ujj5o+1KzdoTG4hRdilpsMoJuX9SfLM=
 github.com/kart-io/goagent-contrib/document v0.8.0/go.mod h1:vYlAVFDvZfxNH8DsdincRiFDkTbu7McwM9cLpXdqT2Y=
 github.com/kart-io/goagent-contrib/retrieval v0.9.0 h1:ApmZV/Nib8N+nTYhuOZRklRcFxv7qMYnP4rAGLJi4I4=

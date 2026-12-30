@@ -587,7 +587,8 @@ func buildQuery(table string, column string, value interface{}) (string, []inter
 **A:** 工具自动管理连接池：
 
 - 使用 `connection_id` 时，连接会被缓存
-- 未使用 `connection_id` 时，每次创建新连接
+- 未使用 `connection_id` 时，每次创建新连接，执行完即关闭
+- 同一工具实例可以并发调用
 - 调用 `Close()` 关闭所有缓存的连接
 - 连接会定期健康检查（ping）
 

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"net/http"
 	"net/url"
 	"slices"
 	"sync"
@@ -118,7 +119,7 @@ func (t *APICallerTool) ArgsSchema() string {
 			},
 			"timeout": map[string]interface{}{
 				"type":        "integer",
-				"description": "Request timeout in seconds",
+				"description": "Timeout of each attempt in seconds",
 				"default":     30,
 			},
 			"retry": map[string]interface{}{
@@ -269,10 +270,19 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 
 	// Handle redirect policy and retry configuration
 	client := t.client
-	if !params.FollowRedirects || params.Retry.MaxAttempts != t.maxRetries {
+	timeout := time.Duration(params.Timeout) * time.Second
+	if !params.FollowRedirects || params.Retry.MaxAttempts != t.maxRetries || timeout != t.client.Config().Timeout {
+		// 复用共享客户端的连接池，否则每次调用都会留下一组空闲连接
+		httpClient := &http.Client{Transport: t.client.Resty().GetClient().Transport}
+		if !params.FollowRedirects {
+			// 原样返回重定向响应；resty.NoRedirectPolicy 会报错，进而触发重试
+			httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		}
+
 		// Create a new client with custom settings
 		config := &httpclient.Config{
-			Timeout:          t.client.Config().Timeout,
+			HTTPClient:       httpClient,
+			Timeout:          timeout,                      // 每次尝试各自计时
 			RetryCount:       params.Retry.MaxAttempts - 1, // -1 because resty counts retries, not total attempts
 			RetryWaitTime:    1 * time.Second,
 			RetryMaxWaitTime: 1 * time.Second,
@@ -287,10 +297,7 @@ func (t *APICallerTool) executeRequest(ctx context.Context, params *apiParams) (
 		}
 
 		client = httpclient.NewClient(config)
-
-		if !params.FollowRedirects {
-			client.Resty().SetRedirectPolicy(resty.NoRedirectPolicy())
-		}
+		client.Resty().SetCookieJar(nil) // 理由同 NewAPICallerTool
 
 		client.Resty().AddRetryCondition(func(r *resty.Response, e error) bool {
 			if e != nil {
@@ -445,14 +452,15 @@ func (t *APICallerTool) headersToMapResty(headers map[string][]string) map[strin
 }
 
 // getCacheKey generates a cache key for the request.
-// 请求头与认证决定响应属于谁，必须计入；取摘要避免把凭据留在缓存键里。
+// 请求头与认证决定响应属于谁，是否跟随重定向决定响应内容，都必须计入；取摘要避免把凭据留在缓存键里。
 func (t *APICallerTool) getCacheKey(params *apiParams) (string, error) {
 	data, err := json.Marshal(struct {
-		URL     string
-		Params  map[string]interface{}
-		Headers map[string]string
-		Auth    *authConfig
-	}{params.URL, params.Params, params.Headers, params.Auth})
+		URL             string
+		Params          map[string]interface{}
+		Headers         map[string]string
+		Auth            *authConfig
+		FollowRedirects bool
+	}{params.URL, params.Params, params.Headers, params.Auth, params.FollowRedirects})
 	if err != nil {
 		return "", agentErrors.Newf(agentErrors.KindInvalidInput, "encode cache key: %v", err)
 	}
@@ -461,7 +469,7 @@ func (t *APICallerTool) getCacheKey(params *apiParams) (string, error) {
 
 // parseAPIInput parses the tool input
 func (t *APICallerTool) parseAPIInput(input interface{}) (*apiParams, error) {
-	var params apiParams
+	params := apiParams{FollowRedirects: true}
 
 	switch v := input.(type) {
 	case string:
@@ -487,6 +495,9 @@ func (t *APICallerTool) parseAPIInput(input interface{}) (*apiParams, error) {
 	if params.Timeout == 0 {
 		params.Timeout = 30
 	}
+	if params.Timeout < 0 {
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "timeout must not be negative")
+	}
 	if params.Retry.MaxAttempts == 0 {
 		params.Retry.MaxAttempts = t.maxRetries
 	}
@@ -499,9 +510,6 @@ func (t *APICallerTool) parseAPIInput(input interface{}) (*apiParams, error) {
 	if params.Params == nil {
 		params.Params = make(map[string]interface{})
 	}
-
-	// Default to follow redirects
-	params.FollowRedirects = true
 
 	return &params, nil
 }

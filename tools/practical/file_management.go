@@ -203,6 +203,11 @@ func (t *FileManagementTool) copyFile(ctx context.Context, params *fileParams) (
 		return nil, agentErrors.New(agentErrors.KindInvalidInput, "use recursive option to copy directories")
 	}
 
+	// 目标就是源文件时，下面的 os.Create 会先把它清空
+	if dstInfo, err := os.Stat(params.Destination); err == nil && os.SameFile(srcInfo, dstInfo) {
+		return nil, agentErrors.New(agentErrors.KindInvalidInput, "source and destination are the same file")
+	}
+
 	// 打开源文件
 	src, err := os.Open(params.Path)
 	if err != nil {

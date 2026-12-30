@@ -154,12 +154,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 全部模块与同一份核心源码联调，固定为 v0.89.0，即各模块 go.mod 要求的版本；升级各模块的 goagent 依赖时同步更新这里的提交号。
+      # 全部模块与同一份核心源码联调，固定为 v0.90.0，即各模块 go.mod 要求的版本；升级各模块的 goagent 依赖时同步更新这里的提交号。
       - name: Checkout management core
         uses: actions/checkout@v4
         with:
           repository: kart-io/goagent
-          ref: dca96de3cc97fb1796b48e4a46852734787a8f8f
+          ref: a9b2cc3196ca3b14dc5693fc129917507ae6cc40
           path: .goagent-core
 
       - uses: actions/setup-go@v5

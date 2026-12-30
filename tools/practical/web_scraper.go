@@ -34,6 +34,9 @@ func NewWebScraperTool() *WebScraperTool {
 		RetryMaxWaitTime: 3 * time.Second,
 	})
 
+	// 工具实例由多个会话与主体共用，保存 Cookie 会把一方的登录态带进另一方的请求。
+	client.Resty().SetCookieJar(nil)
+
 	// Set flexible redirect policy (max 10 redirects)
 	client.Resty().SetRedirectPolicy(resty.FlexibleRedirectPolicy(10))
 

@@ -19,6 +19,11 @@ dispatcher, err := tools.NewDispatcher(registry, tools.DispatchConfig{
 
 用 `builder` 装配裸工具时，同样的内容填在 `builder.Spec.ToolOverrides`。
 
+## 多个主体共用一个工具实例
+
+- `api_caller` 与 `web_scraper` 不保存 Cookie：响应的 `Set-Cookie` 不会进入之后的调用，也不会进入重定向后的请求。需要登录态时由调用方在 `api_caller` 的 `headers` 中显式传入。
+- `api_caller` 的响应缓存（`cache: true`）按 URL、查询参数、请求头和认证信息区分，不同主体不会读到彼此的响应。缓存键是摘要，不含凭据原文。
+
 ## ⚠️ 安全警告
 
 **必须使用参数化查询！永远不要直接拼接用户输入到 SQL 查询中。**
